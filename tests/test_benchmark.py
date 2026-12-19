@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import sys as _sys
 from pathlib import Path as _Path
@@ -59,6 +61,45 @@ class BenchmarkTests(unittest.TestCase):
             md = (Path(tmp) / "BENCHMARK_REPORT.md").read_text(encoding="utf-8")
             self.assertIn("# Molt Benchmark Report", md)
             self.assertIn("Scenario C - Scar Ledger", md)
+
+
+    def test_benchmark_openai_provider_wiring(self):
+        import molt.benchmark as bm
+
+        calls: list[tuple[str, str, str]] = []
+
+        def fake_chat(base_url, model, api_key_env, system, user, timeout=180.0):
+            calls.append((base_url, model, api_key_env))
+            with_ctx = "Active Scars" in user
+            case = next(c for c in bm._TEST_CASES if c["task"] in user)
+            return case["compliant"] if with_ctx else case["default_wrong"]
+
+        os.environ["MOLT_TEST_FAKE_KEY"] = "dummy-value"
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                with mock.patch.object(bm, "_openai_chat", side_effect=fake_chat):
+                    results = run_benchmark(
+                        tmp, total_events=1400, seed=42, provider="openai",
+                        openai_model="fake/model", openai_base_url="https://example.invalid/v1",
+                        openai_api_key_env="MOLT_TEST_FAKE_KEY",
+                    )
+                c = results["scenario_c_scar_ledger"]
+                self.assertEqual(c["provider"], "openai")
+                self.assertEqual(c["model"], "fake/model")
+                self.assertEqual(c["options"]["api_key_env"], "MOLT_TEST_FAKE_KEY")
+                self.assertIn("example.invalid", c["provider_description"])
+                self.assertEqual(len(calls), 16)
+                self.assertTrue(all(b == "https://example.invalid/v1" for b, _m, _k in calls))
+                self.assertEqual(c["without_molt"]["repeated_mistakes"], 8)
+                self.assertEqual(c["with_molt"]["repeated_mistakes"], 0)
+                self.assertEqual(c["rule_retrieval_accuracy"], 1.0)
+                md = (Path(tmp) / "BENCHMARK_REPORT.md").read_text(encoding="utf-8")
+                self.assertIn("openai-compatible:fake/model", md)
+                self.assertNotIn("dummy-value", md)
+                raw = (Path(tmp) / "benchmark-results.json").read_text(encoding="utf-8")
+                self.assertNotIn("dummy-value", raw)
+        finally:
+            os.environ.pop("MOLT_TEST_FAKE_KEY", None)
 
 
 if __name__ == "__main__":

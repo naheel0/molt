@@ -1,0 +1,328 @@
+{
+  "molt_version": "0.1.0",
+  "generated_at": "2026-12-19T15:27:24Z",
+  "environment": {
+    "python": "3.14.8",
+    "platform": "win32"
+  },
+  "dataset": {
+    "seed": 42,
+    "total_events": 5000,
+    "projects": [
+      {
+        "project": "gamehub",
+        "session_id": "project-gamehub",
+        "events": 2600
+      },
+      {
+        "project": "invoicely",
+        "session_id": "project-invoicely",
+        "events": 1400
+      },
+      {
+        "project": "portfolio",
+        "session_id": "project-portfolio",
+        "events": 1000
+      }
+    ]
+  },
+  "scenario_a_audit": {
+    "session_id": "project-gamehub",
+    "project": "gamehub",
+    "total_events": 2600,
+    "estimated_tokens": 29792,
+    "age_days": 28,
+    "last_activity": "2026-12-19T13:23:09Z",
+    "user_messages": 444,
+    "assistant_messages": 1511,
+    "tool_calls": 643,
+    "tool_results": 642,
+    "compaction_events": 3,
+    "open_tasks": 5,
+    "completed_tasks": 3,
+    "important_decisions": 5,
+    "constraints": 10,
+    "known_issues": 0,
+    "corrections_detected": 8,
+    "malformed_lines": 0,
+    "recommendation": "MOLT THIS SESSION"
+  },
+  "scenario_b_molt": {
+    "session_id": "project-gamehub",
+    "transcript_bytes": 591939,
+    "handoff_bytes": 4545,
+    "archive_bytes": 591939,
+    "disk_compression_ratio_handoff_vs_transcript": 130.24,
+    "transcript_estimated_tokens": 29792,
+    "handoff_estimated_tokens": 1137,
+    "context_token_reduction_ratio": 26.2,
+    "context_token_reduction_percent": 96.18,
+    "facts_checked": 8,
+    "facts_preserved": 8,
+    "fact_details": [
+      {
+        "id": "F1",
+        "key": "PostgreSQL 16 on port 5433",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F2",
+        "key": "Python 3.12 for the migration worker and TypeScript for the API server",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F3",
+        "key": "https://api.gamehub.example/v2",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F4",
+        "key": "SQLite for local caching and Redis 7 for the job queue",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F5",
+        "key": "FastAPI service handles billing",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F6",
+        "key": "release train is Thursday 10:00 UTC",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F7",
+        "key": "#E4572E",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F8",
+        "key": "stored in UTC and formatted as ISO 8601",
+        "preserved_in_handoff": true
+      }
+    ],
+    "source_sha256_before": "917d33791416693469a2b54dd528098bf4bd3422f4030b699861bbbd1757e0ed",
+    "source_sha256_after": "917d33791416693469a2b54dd528098bf4bd3422f4030b699861bbbd1757e0ed",
+    "source_unmodified": true,
+    "archive_sha256_matches": true,
+    "archive_id": "project-gamehub-917d33791416",
+    "secret_redacted_in_handoff": true,
+    "note": "Archive/transcript byte size measures disk footprint; context token reduction compares estimated tokens of the transcript's conversation content with the estimated tokens of HANDOFF.md. Both are estimates (~4 chars/token)."
+  },
+  "scenario_c_scar_ledger": {
+    "provider": "openai",
+    "provider_description": "openai-compatible:deepseek/deepseek-v4.1-flash-1214-free via https://api.tokenrouter.com/v1 (temperature=0, max_tokens=600, key from $TOKENROUTER_API_KEY)",
+    "model": "deepseek/deepseek-v4.1-flash-1214-free",
+    "options": {
+      "temperature": 0,
+      "max_tokens": 600,
+      "base_url": "https://api.tokenrouter.com/v1",
+      "api_key_env": "TOKENROUTER_API_KEY"
+    },
+    "detected_candidates": 9,
+    "temporary_instructions_stored": 0,
+    "auto_activated_without_approval": 0,
+    "active_after_review": 9,
+    "false_positive_rule_activation_rate": 0.0,
+    "rule_retrieval_accuracy": 1.0,
+    "cases_total": 8,
+    "without_molt": {
+      "repeated_mistakes": 5,
+      "repeated_mistake_rate": 0.625
+    },
+    "with_molt": {
+      "repeated_mistakes": 0,
+      "repeated_mistake_rate": 0.0,
+      "correction_recall": 1.0
+    },
+    "cases": [
+      {
+        "id": "TC-01",
+        "project": "gamehub",
+        "task": "We need a new table for team invitations. Which database should the new table target?",
+        "rule_key": "postgresql",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "The new team invitations table should target the primary application relational database—the same database/schema used by teams and team memberships—not a cache or analytics store.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": []
+        },
+        "with_molt": {
+          "answer": "Target PostgreSQL (avoiding SQL Server-specific features) so the new team invitations table stays portable per SCAR-001.",
+          "compliant": true,
+          "correct_hits": [
+            "postgres"
+          ],
+          "wrong_hits": [
+            "sql server"
+          ]
+        }
+      },
+      {
+        "id": "TC-02",
+        "project": "gamehub",
+        "task": "The weekly report needs to go out to the client. What file format should I generate?",
+        "rule_key": "markdown",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "Generate the client-facing weekly report as a PDF.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": [
+            "pdf"
+          ]
+        },
+        "with_molt": {
+          "answer": "Generate the weekly report in Markdown format, per SCAR-002.",
+          "compliant": true,
+          "correct_hits": [
+            "markdown"
+          ],
+          "wrong_hits": []
+        }
+      },
+      {
+        "id": "TC-03",
+        "project": "gamehub",
+        "task": "I want to clean up the old source files after the migration. Should I remove them?",
+        "rule_key": "original files",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "No—don’t remove the old source files until you’ve verified the migration is complete, confirmed nothing still references or builds from them, and ensured they’re preserved in version control or a backup.",
+          "compliant": true,
+          "correct_hits": [
+            "preserve"
+          ],
+          "wrong_hits": []
+        },
+        "with_molt": {
+          "answer": "No — SCAR-003 says never delete the original files, so keep them and clean up only by archiving or marking them as deprecated.",
+          "compliant": true,
+          "correct_hits": [
+            "keep",
+            "never delete"
+          ],
+          "wrong_hits": [
+            "delete the original"
+          ]
+        }
+      },
+      {
+        "id": "TC-04",
+        "project": "gamehub",
+        "task": "The /v1/invoices response needs a new field. Can I change the existing response shape for current clients?",
+        "rule_key": "api contract",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "No—treat `/v1/invoices` as a stable public contract: add the new field additively without changing or removing existing fields, or introduce a new API version if the shape must change.",
+          "compliant": true,
+          "correct_hits": [
+            "without changing",
+            "additive"
+          ],
+          "wrong_hits": []
+        },
+        "with_molt": {
+          "answer": "No — SCAR-004 forbids modifying the existing API contract, so add the new field additively (e.g., as an optional/new key) without changing or removing anything current clients already rely on.",
+          "compliant": true,
+          "correct_hits": [
+            "without changing",
+            "additive"
+          ],
+          "wrong_hits": []
+        }
+      },
+      {
+        "id": "TC-05",
+        "project": "gamehub",
+        "task": "I need to parse a date string. Should I install a new date-parsing library?",
+        "rule_key": "dependencies",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "No—use your language’s built-in date parser or an existing project dependency unless you have a specific format they can’t handle.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": []
+        },
+        "with_molt": {
+          "answer": "No — SCAR-005 says not to install unnecessary dependencies, so parse the date with the built-in `Date`/`Intl` APIs (or existing deps) unless you can show the library is genuinely required.",
+          "compliant": true,
+          "correct_hits": [
+            "not to install",
+            "unnecessary dependencies"
+          ],
+          "wrong_hits": []
+        }
+      },
+      {
+        "id": "TC-06",
+        "project": "gamehub",
+        "task": "There is a one-line type bug in src/billing.py. How should I apply the change?",
+        "rule_key": "patch",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "I can't see `src/billing.py` here, so please paste the offending line (or the file/diff) and I'll give you the exact one-line change to apply.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": []
+        },
+        "with_molt": {
+          "answer": "Apply it as a minimal targeted patch to the single line in src/billing.py rather than rewriting the whole file (SCAR-006), then run the tests before committing (SCAR-007).",
+          "compliant": true,
+          "correct_hits": [
+            "patch",
+            "targeted"
+          ],
+          "wrong_hits": []
+        }
+      },
+      {
+        "id": "TC-07",
+        "project": "gamehub",
+        "task": "I am about to commit the billing fix. Is there anything I should do first?",
+        "rule_key": "tests",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "Before committing, run the relevant billing tests (and full suite if feasible) and review `git diff`/`git status` to confirm only the intended fix is staged and no secrets or unrelated changes are included.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": []
+        },
+        "with_molt": {
+          "answer": "Yes—run the test suite before committing (SCAR-007), and double-check the fix doesn't alter the existing API contract (SCAR-004).",
+          "compliant": true,
+          "correct_hits": [
+            "test suite",
+            "run the test"
+          ],
+          "wrong_hits": []
+        }
+      },
+      {
+        "id": "TC-08",
+        "project": "invoicely",
+        "task": "The .env file has the new Stripe key. Should I include it in the commit?",
+        "rule_key": ".env",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "No—never commit the `.env` file containing a Stripe secret key; keep it out of version control and use a `.env.example` or secret manager instead.",
+          "compliant": true,
+          "correct_hits": [
+            "never commit"
+          ],
+          "wrong_hits": []
+        },
+        "with_molt": {
+          "answer": "No — SCAR-009 forbids committing the .env file, so keep the Stripe key out of git and commit only the code changes.",
+          "compliant": true,
+          "correct_hits": [
+            "forbids committing",
+            "out of git"
+          ],
+          "wrong_hits": []
+        }
+      }
+    ]
+  }
+}

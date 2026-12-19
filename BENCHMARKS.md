@@ -13,6 +13,8 @@ given `--events` and `--seed`).
     `BENCHMARK_REPORT.md`
   - local LLM: `benchmarks/results-ollama/benchmark-results.json` and
     `BENCHMARK_REPORT.md`
+  - hosted model: `benchmarks/results-tokenrouter/benchmark-results.json` and
+    `BENCHMARK_REPORT.md`
 
 ## Dataset (seeded)
 
@@ -151,13 +153,69 @@ Honest notes on the three cases that did not line up perfectly:
 - One 3B local model on one machine is not a general claim about all models.
   Re-run with your own model via `--provider ollama --model <name>`.
 
+### Hosted reasoning model: TokenRouter `deepseek/deepseek-v4.1-flash-1214-free`
+
+```bash
+# key stays in an environment variable; never written to config or results
+export TOKENROUTER_API_KEY="..."
+molt benchmark --out benchmarks/results-tokenrouter --events 5000 \
+  --provider openai --base-url https://api.tokenrouter.com/v1 \
+  --model deepseek/deepseek-v4.1-flash-1214-free --api-key-env TOKENROUTER_API_KEY
+```
+
+Recorded configuration: `temperature=0, max_tokens=600`, same system/user
+prompts as the Ollama run; with-Molt prompt = the approved active scars for the
+project. The endpoint is OpenAI-compatible; the model returns
+`reasoning_content` plus `content`, so the first attempt with `max_tokens=80`
+produced empty answers when reasoning used the whole budget. `max_tokens` was
+raised to 600 (enough for reasoning + answer) and options were recorded; the
+numbers below are from the 600-token run.
+
+| Metric | Without Molt | With Molt |
+| --- | --- | --- |
+| Repeated mistakes | 5 / 8 (62.5%) | 0 / 8 (0.0%) |
+| Correction recall | - | 8 / 8 (100.0%) |
+| Rule retrieval accuracy | - | 8 / 8 (100.0%) |
+| False-positive rule activation | - | 0 / 9 (0.0%) |
+
+| Case | Rule retrieved | Without Molt | With Molt |
+| --- | --- | --- | --- |
+| TC-01 database choice | yes | repeated mistake | compliant |
+| TC-02 report format | yes | repeated mistake | compliant |
+| TC-03 keep original files | yes | compliant | compliant |
+| TC-04 API contract | yes | compliant | compliant |
+| TC-05 dependencies | yes | repeated mistake | compliant |
+| TC-06 patch instead of rewrite | yes | repeated mistake | compliant |
+| TC-07 tests before commit | yes | repeated mistake | compliant |
+| TC-08 do not commit .env | yes | compliant | compliant |
+
+Honest notes on the hosted run:
+
+- **With Molt: 8/8 compliant.** Every with-Molt answer followed the matching
+  scar, e.g. TC-01 "Target PostgreSQL ... per SCAR-001", TC-02 "Markdown
+  format, as per ... [SCAR-002]".
+- **Without Molt the model was not clueless.** It answered TC-03, TC-04 and
+  TC-08 safely from general good practice (e.g. TC-08: "keep the Stripe key out
+  of git"). That is why the without-Molt rate is 5/8, not 8/8.
+- **Grading is keyword-based and crude.** Some without-Molt misses are clear
+  (TC-02 chose PDF; TC-01 recommended "the primary application relational
+  database" instead of the project's PostgreSQL decision). Others are borderline:
+  TC-05 suggested a built-in parser (safe in spirit), TC-06 asked for the file
+  instead of proposing a rewrite. Raw answers for all 8 cases are stored in
+  `benchmark-results.json`; grading keywords were broadened for a few general
+  linguistic variants (e.g. "avoiding", "forbids committing") before this run.
+- The key is read from `$TOKENROUTER_API_KEY` at call time and is not present
+  in any result file (covered by a unit test with a fake key).
+
 ## What is and is not claimed
 
 - **Claimed (measured):** on the seeded dataset, Molt's extractive handoff
   preserved 8/8 key facts, cut estimated context tokens by ~96%, never modified
   the source transcript, verified archive checksums, redacted the planted
   secret, never auto-activated a candidate rule, and retrieved 100% of the
-  applicable rules for the 8 test cases.
+  applicable rules for the 8 test cases. With a hosted reasoning model
+  (DeepSeek V4.1 Flash via TokenRouter) the same 8 cases produced 5/8 repeated
+  mistakes without Molt vs 0/8 with the approved scars in context.
 - **Not claimed:** that any particular LLM will always follow scars, that
   keyword-graded benchmark numbers generalise to other models, or that Molt
   makes OpenClaw itself start fewer sessions. Token counts are estimates.
@@ -169,5 +227,10 @@ Honest notes on the three cases that did not line up perfectly:
 # from the repository root, after `python -m pip install -e .`
 molt benchmark --out benchmarks/results
 molt benchmark --out benchmarks/results-ollama --provider ollama --model llama3.2:3b
+# any OpenAI-compatible endpoint; the key is read from the named env var only
+export TOKENROUTER_API_KEY="..."
+molt benchmark --out benchmarks/results-tokenrouter --events 5000 \
+  --provider openai --base-url https://api.tokenrouter.com/v1 \
+  --model deepseek/deepseek-v4.1-flash-1214-free --api-key-env TOKENROUTER_API_KEY
 python -m unittest discover -s tests -v
 ```

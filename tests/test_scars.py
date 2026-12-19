@@ -174,6 +174,36 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.ledger.add("   ")
 
+    def test_update_scar_edits_fields_and_refuses_duplicates(self):
+        s1, _ = self.ledger.add("Don't use SQL Server. I want PostgreSQL support too.", status="candidate")
+        s2, _ = self.ledger.add("Never delete the original files.", status="candidate")
+        updated = self.ledger.update_scar(
+            s1["id"], scope="project:Game Hub", category="Database", kind="project_constraint"
+        )
+        self.assertEqual(updated["scope"], "project:game-hub")
+        self.assertEqual(updated["category"], "database")
+        self.assertEqual(updated["kind"], "project_constraint")
+        # Duplicate: refused and nothing changes.
+        with self.assertRaises(ValueError):
+            self.ledger.update_scar(s1["id"], rule="Never delete the original files.")
+        self.assertEqual(self.ledger.get(s1["id"])["rule"], "Don't use SQL Server. I want PostgreSQL support too.")
+        # Invalid scope / empty update / unknown id.
+        with self.assertRaises(ValueError):
+            self.ledger.update_scar(s1["id"], scope="team:x")
+        with self.assertRaises(ValueError):
+            self.ledger.update_scar(s1["id"])
+        with self.assertRaises(KeyError):
+            self.ledger.update_scar("SCAR-999", rule="Something new here.")
+        # Valid rule edit + scope back to global; history records the update.
+        edited = self.ledger.update_scar(
+            s1["id"], rule="Support PostgreSQL as well as SQL Server.", scope="global"
+        )
+        self.assertEqual(edited["rule"], "Support PostgreSQL as well as SQL Server.")
+        self.assertEqual(edited["scope"], "global")
+        history = [json.loads(line) for line in self.paths.scar_history_file.read_text(encoding="utf-8").splitlines()]
+        self.assertTrue(any(h["event"] == "updated" and h["scar_id"] == s1["id"] for h in history))
+        self.assertEqual(self.ledger.get(s2["id"])["rule"], "Never delete the original files.")
+
     def test_temporary_instructions_cannot_be_forced_as_scars(self):
         with self.assertRaises(ValueError):
             self.ledger.add("Don't use port 3000.", kind="temporary_instruction")

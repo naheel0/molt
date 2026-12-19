@@ -109,6 +109,14 @@ class CliTests(unittest.TestCase):
         self.run_cli("scars", "violation", manual["id"], "--evidence", "assistant proposed force push")
         violations = json.loads(self.run_cli("scars", "violations", "--json").stdout)
         self.assertTrue(any(v["id"] == manual["id"] and v["violations"] == 1 for v in violations))
+        edited = json.loads(self.run_cli(
+            "scars", "update", manual["id"], "--scope", "project:gamehub",
+            "--category", "git", "--rule", "Never force-push to the shared main branch.", "--json"
+        ).stdout)
+        self.assertEqual(edited["scope"], "project:gamehub")
+        self.assertEqual(edited["rule"], "Never force-push to the shared main branch.")
+        dup_update = self.run_cli("scars", "update", manual["id"], "--rule", "Never delete the original files.", expect=1)
+        self.assertIn("matches existing", dup_update.stderr)
         self.run_cli("scars", "deactivate", manual["id"])
         self.assertEqual(json.loads(self.run_cli("scars", "show", manual["id"], "--json").stdout)["status"], "deactivated")
 
@@ -123,6 +131,8 @@ class CliTests(unittest.TestCase):
         self.assertIn("No session matches", proc.stderr)
         proc = self.run_cli("scars", "show", "SCAR-999", expect=1)
         self.assertIn("Unknown scar id", proc.stderr)
+        proc = self.run_cli("benchmark", "--provider", "openai", "--out", str(Path(self.tmp.name) / "b"), expect=1)
+        self.assertIn("requires --model and --base-url", proc.stderr)
 
     def test_05_install_skill_is_self_contained(self):
         oc = Path(self.tmp.name) / "openclaw-install-target"

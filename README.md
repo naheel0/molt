@@ -134,12 +134,14 @@ molt scars [list] [--status STATUS] [--json]
 molt scars add "<rule>" [--scope global|project:<name>] [--category C] [--project P]
 molt scars review [--approve ID]... [--reject ID]...
 molt scars approve <id> | reject <id> | deactivate <id> | activate <id>
+molt scars update <id> [--rule TEXT] [--scope global|project:<name>] [--category C] [--kind K] [--json]
 molt scars show <id> [--json]
 molt scars violations [--json]
 molt scars violation <id> [--evidence "..."] [--json]
 molt recall [--project P] [--query "..."] [--max-chars N] [--save] [--json]
 molt status [--json]
-molt benchmark [--out DIR] [--events 5000] [--seed 42] [--provider synthetic|ollama] [--model NAME]
+molt benchmark [--out DIR] [--events 5000] [--seed 42] [--provider synthetic|ollama|openai]
+               [--model NAME] [--ollama-url URL] [--base-url URL] [--api-key-env VAR]
 molt install-skill [--with-hook] [--force]
 ```
 
@@ -219,9 +221,18 @@ state directory and runs three scenarios:
   planted facts preserved, original source unchanged, archive checksum verified,
   secret redaction.
 - **C. Scar ledger**: correction candidates -> zero auto-activation -> explicit
-  approval -> recall -> repeat-mistake rate with and without Molt (synthetic
-  rule-following harness by default, or a real local Ollama model with
-  `--provider ollama --model llama3.2:3b`).
+  approval -> recall -> repeat-mistake rate with and without Molt, using a
+  synthetic rule-following harness by default, a local Ollama model
+  (`--provider ollama --model llama3.2:3b`), or any hosted OpenAI-compatible
+  endpoint (`--provider openai --base-url <url> --model <id> --api-key-env <VAR>`;
+  the key is read from the environment variable and never written to results).
+
+# Run the benchmark against any OpenAI-compatible endpoint (key stays in env)
+export TOKENROUTER_API_KEY="your-key"
+molt benchmark --out benchmarks/results-tokenrouter --events 5000 \
+  --provider openai --base-url https://api.tokenrouter.com/v1 \
+  --model deepseek/deepseek-v4.1-flash-1214-free --api-key-env TOKENROUTER_API_KEY
+```
 
 Results and honest limitations are written to `benchmarks/results/benchmark-results.json`
 and `BENCHMARK_REPORT.md`. Measured numbers from this repository's runs are in

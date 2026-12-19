@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
-from .config import Paths
+from .config import Paths, slugify
 from .storage import append_jsonl, atomic_write_json, file_lock, utc_now_iso
 
 # ---------------------------------------------------------------------------
@@ -365,23 +365,75 @@ class Ledger:
     def activate(self, scar_id: str) -> dict[str, Any]:
         return self._transition(scar_id, {"deactivated", "candidate"}, "active", "activated")
 
-    def update_rule(self, scar_id: str, rule: str) -> dict[str, Any]:
-        rule = re.sub(r"\s+", " ", (rule or "").strip())[:240]
-        if len(rule) < 4:
-            raise ValueError("Rule text is too short.")
+    def update_scar(
+        self,
+        scar_id: str,
+        *,
+        rule: str | None = None,
+        scope: str | None = None,
+        category: str | None = None,
+        kind: str | None = None,
+        strict: bool = True,
+    ) -> dict[str, Any]:
+        """Edit a scar in place. Duplicate rules are refused unless strict=False."""
+        changes: list[str] = []
+        new_rule = None
+        if rule is not None:
+            new_rule = re.sub(r"\s+", " ", rule.strip())[:240]
+            if len(new_rule) < 4:
+                raise ValueError("Rule text is too short.")
+        new_scope = None
+        if scope is not None:
+            new_scope = scope.strip()
+            if new_scope.startswith("project:"):
+                name = new_scope.split(":", 1)[1].strip().lower()
+                if not name:
+                    raise ValueError("Scope must be 'global' or 'project:<name>'.")
+                new_scope = f"project:{slugify(name)}"
+            elif new_scope != "global":
+                raise ValueError("Scope must be 'global' or 'project:<name>'.")
+        new_category = None
+        if category is not None:
+            new_category = re.sub(r"\s+", "-", category.strip().lower())[:40]
+            if not new_category:
+                raise ValueError("Category cannot be empty.")
+        if kind is not None and kind not in ("permanent_rule", "project_constraint", "user_preference"):
+            raise ValueError("Kind must be permanent_rule, project_constraint or user_preference.")
+        if new_rule is None and new_scope is None and new_category is None and kind is None:
+            raise ValueError("Nothing to update. Pass --rule, --scope, --category or --kind.")
+
         with file_lock(self.paths.lock_file):
             ledger = self.load()
             scar = _find(ledger["scars"], scar_id)
             if scar is None:
                 raise KeyError(f"Unknown scar id: {scar_id}")
-            dup = find_duplicate([s for s in ledger["scars"] if s["id"] != scar_id], rule)
-            if dup is not None:
-                return dup
-            old = scar["rule"]
-            scar["rule"] = rule
-            self._save(ledger)
-            self._history("updated", scar_id, f"{old} -> {rule}")
+            if new_rule is not None:
+                others = [s for s in ledger["scars"] if s["id"] != scar["id"] and s.get("status") != "rejected"]
+                dup = find_duplicate(others, new_rule)
+                if dup is not None:
+                    if not strict:
+                        return dup
+                    raise ValueError(f"Rule matches existing {dup['id']}; nothing changed.")
+                if new_rule != scar.get("rule"):
+                    changes.append(f"rule: {scar.get('rule')} -> {new_rule}")
+                    scar["rule"] = new_rule
+            if new_scope is not None and new_scope != scar.get("scope"):
+                changes.append(f"scope: {scar.get('scope')} -> {new_scope}")
+                scar["scope"] = new_scope
+            if new_category is not None and new_category != scar.get("category"):
+                changes.append(f"category: {scar.get('category')} -> {new_category}")
+                scar["category"] = new_category
+            if kind is not None and kind != scar.get("kind"):
+                changes.append(f"kind: {scar.get('kind')} -> {kind}")
+                scar["kind"] = kind
+            if changes:
+                self._save(ledger)
+                self._history("updated", scar["id"], "; ".join(changes))
             return scar
+
+    def update_rule(self, scar_id: str, rule: str) -> dict[str, Any]:
+        # Backwards-compatible helper: duplicates return the existing scar.
+        return self.update_scar(scar_id, rule=rule, strict=False)
 
     def record_violation(self, scar_id: str, evidence: str = "") -> dict[str, Any]:
         with file_lock(self.paths.lock_file):

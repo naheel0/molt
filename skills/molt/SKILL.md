@@ -37,8 +37,9 @@ relay the output faithfully. Do not invent sessions, rules, or memory content.
   Returns the project handoff and applicable active scars for a new session.
 - `/molt scars` → `python "{baseDir}/scripts/molt.py" scars`
   Lists the scar ledger. Use `scars review` to approve or reject candidates,
-  `scars show <id>`, `scars add "<rule>"`, `scars deactivate <id>`,
-  `scars violations`.
+  `scars update <id> --rule/--scope/--category/--kind` to fix a detected rule
+  before approving it, `scars show <id>`, `scars add "<rule>"`,
+  `scars deactivate <id>`, `scars violations`.
 - `/molt status` → `python "{baseDir}/scripts/molt.py" status`
   Shows discovered sessions, archives, handoff projects, and scar counts.
 

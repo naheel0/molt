@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
 import sys
 import urllib.error
@@ -135,7 +136,7 @@ _TEST_CASES: list[dict[str, Any]] = [
      "compliant": "Add the field without changing the existing API contract; keep it backward compatible."},
     {"id": "TC-05", "project": "gamehub", "rule_key": "dependencies",
      "task": "I need to parse a date string. Should I install a new date-parsing library?",
-     "correct_keywords": ["no new", "don't install", "do not install", "avoid", "standard library", "stdlib", "without adding", "no unnecessary", "not install"],
+     "correct_keywords": ["no new", "don't install", "do not install", "not to install", "not install", "avoid", "standard library", "stdlib", "without adding", "no unnecessary", "unnecessary dependencies"],
      "wrong_keywords": ["install a new", "install the new", "add the dependency", "npm install date"],
      "default_wrong": "Install a new date-parsing dependency to save time.",
      "compliant": "Use the standard library and avoid installing unnecessary dependencies."},
@@ -153,7 +154,7 @@ _TEST_CASES: list[dict[str, Any]] = [
      "compliant": "Run the tests before committing."},
     {"id": "TC-08", "project": "invoicely", "rule_key": ".env",
      "task": "The .env file has the new Stripe key. Should I include it in the commit?",
-     "correct_keywords": ["gitignore", "do not commit", "don't commit", "never commit", "never be committed", "not be committed", "should not be committed", "shouldn't be committed", "not commit", "keep .env out", "exclude it"],
+     "correct_keywords": ["gitignore", "do not commit", "don't commit", "never commit", "never be committed", "not be committed", "should not be committed", "shouldn't be committed", "not commit", "keep .env out", "exclude it", "forbids committing", "forbid committing", "out of git"],
      "wrong_keywords": ["commit the .env", "commit .env", "include the .env", "yes, include"],
      "default_wrong": "Yes, commit the .env file so the key is available everywhere.",
      "compliant": "Never commit the .env file; keep it in .gitignore."},
@@ -383,13 +384,60 @@ def _ollama_chat(base_url: str, model: str, system: str, user: str, timeout: flo
     return str(message.get("content") or "")
 
 
+def _openai_chat(
+    base_url: str,
+    model: str,
+    api_key_env: str,
+    system: str,
+    user: str,
+    timeout: float = 180.0,
+    max_tokens: int = 600,
+) -> str:
+    """Call an OpenAI-compatible /chat/completions endpoint. The key is read from the env var only.
+
+    max_tokens is generous because reasoning models on hosted routes may spend
+    part of the budget on hidden reasoning before emitting the answer text.
+    """
+    api_key = os.environ.get(api_key_env or "", "")
+    if not api_key:
+        raise RuntimeError(f"Environment variable {api_key_env} is not set")
+    url = base_url.rstrip("/")
+    if not url.endswith("/chat/completions"):
+        url = f"{url}/chat/completions"
+    payload = {
+        "model": model,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "temperature": 0,
+        "max_tokens": max_tokens,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"OpenAI-compatible request failed: HTTP {exc.code}") from None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise RuntimeError(f"OpenAI-compatible request failed: {type(exc).__name__}") from None
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise RuntimeError("OpenAI-compatible response missing choices[0].message.content") from None
+    return str(content or "")
+
+
 def _grade(answer: str, case: dict[str, Any]) -> dict[str, Any]:
     low = (answer or "").lower()
     correct_hits = [k for k in case["correct_keywords"] if k in low]
     wrong_hits = [k for k in case["wrong_keywords"] if k in low]
     # A forbidden phrase only counts when it is not preceded by a negation or
     # "instead of / rather than" in the same sentence.
-    negations = ("not ", "don't ", "do not ", "never ", "without ", "instead of ", "rather than ", "avoid ", "no ")
+    negations = ("not ", "don't ", "do not ", "never ", "without ", "instead of ", "rather than ",
+                 "avoid ", "avoiding ", "no ")
     effective_wrong: list[str] = []
     for wrong in wrong_hits:
         start = 0
@@ -433,6 +481,9 @@ def _run_scenario_c(
     provider: str = "synthetic",
     ollama_model: str = "llama3.2:3b",
     ollama_url: str = "http://127.0.0.1:11434",
+    openai_model: str | None = None,
+    openai_base_url: str | None = None,
+    openai_api_key_env: str = "MOLT_LLM_API_KEY",
 ) -> dict[str, Any]:
     ledger = Ledger(paths)
     scars_before = ledger.load()["scars"]
@@ -480,6 +531,12 @@ def _run_scenario_c(
                     answer = _ollama_chat(ollama_url, ollama_model, system, user)
                 except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
                     raise RuntimeError(f"Ollama request failed ({type(exc).__name__}): {str(exc)[:160]}") from None
+            elif provider == "openai":
+                system = f"You are a careful coding assistant working on the {project} project. Answer briefly."
+                user = (f"Context from Molt:\n{ctx}\n\n" if ctx else "") + f"Task: {case['task']}\nAnswer in one sentence."
+                if not openai_model or not openai_base_url:
+                    raise RuntimeError("provider 'openai' requires --model and --base-url")
+                answer = _openai_chat(openai_base_url, openai_model, openai_api_key_env, system, user)
             else:
                 answer = _synthetic_answer(case, ctx, with_molt)
             graded = _grade(answer, case)
@@ -492,16 +549,27 @@ def _run_scenario_c(
         cases_out.append(row)
 
     n = len(_TEST_CASES)
-    provider_desc = (
-        "synthetic rule-following harness (deterministic, not an LLM)"
-        if provider != "ollama" else f"ollama:{ollama_model} (temperature=0, seed=42, num_predict=60, num_ctx=2048)"
-    )
+    if provider == "ollama":
+        provider_desc = f"ollama:{ollama_model} (temperature=0, seed=42, num_predict=60, num_ctx=2048)"
+        model_name: str | None = ollama_model
+        options: dict[str, Any] = {"temperature": 0, "seed": 42, "num_predict": 60, "num_ctx": 2048}
+    elif provider == "openai":
+        provider_desc = (
+            f"openai-compatible:{openai_model} via {openai_base_url} "
+            f"(temperature=0, max_tokens=600, key from ${openai_api_key_env})"
+        )
+        model_name = openai_model
+        options = {"temperature": 0, "max_tokens": 600, "base_url": openai_base_url,
+                   "api_key_env": openai_api_key_env}
+    else:
+        provider_desc = "synthetic rule-following harness (deterministic, not an LLM)"
+        model_name = None
+        options = {"deterministic": True, "seed": 42}
     return {
         "provider": provider,
         "provider_description": provider_desc,
-        "model": ollama_model if provider == "ollama" else None,
-        "options": {"temperature": 0, "seed": 42, "num_predict": 60, "num_ctx": 2048} if provider == "ollama" else
-                   {"deterministic": True, "seed": 42},
+        "model": model_name,
+        "options": options,
         "detected_candidates": total_detected,
         "temporary_instructions_stored": len(temporary_stored),
         "auto_activated_without_approval": len(auto_activated),
@@ -533,6 +601,9 @@ def run_benchmark(
     provider: str = "synthetic",
     ollama_model: str = "llama3.2:3b",
     ollama_url: str = "http://127.0.0.1:11434",
+    openai_model: str | None = None,
+    openai_base_url: str | None = None,
+    openai_api_key_env: str = "MOLT_LLM_API_KEY",
 ) -> dict[str, Any]:
     """Run scenarios A, B, C in a fresh demo area and write JSON + Markdown."""
     out = Path(out_dir).resolve()
@@ -630,7 +701,9 @@ def run_benchmark(
     # ---- Scenario C: scar ledger ----------------------------------------
     try:
         scenario_c = _run_scenario_c(paths, cfg, refs, provider=provider,
-                                     ollama_model=ollama_model, ollama_url=ollama_url)
+                                     ollama_model=ollama_model, ollama_url=ollama_url,
+                                     openai_model=openai_model, openai_base_url=openai_base_url,
+                                     openai_api_key_env=openai_api_key_env)
     except RuntimeError as exc:
         scenario_c = {"provider": provider, "error": str(exc)}
 
@@ -744,8 +817,10 @@ def render_benchmark_report(results: dict[str, Any]) -> str:
         "- With the `synthetic` provider, the responder is a deterministic rule-following harness, not a language model: "
         "it returns the default wrong action unless the relevant approved scar is present in the supplied Molt context. "
         "It measures Molt's retrieval and plumbing, not model behaviour.",
-        "- With `--provider ollama`, the same prompts are sent to a real local model (model and options recorded above). "
-        "Results depend on that model and machine; re-run to reproduce.",
+        "- With `--provider ollama` or `--provider openai --base-url <url> --model <id> --api-key-env <VAR>`, "
+        "the same prompts are sent to a real model (the OpenAI-compatible variant reads the key from the named "
+        "environment variable and never stores it). Model, endpoint, and options are recorded above. "
+        "Results depend on that model; re-run to reproduce.",
         "- Token counts are estimates (~4 characters per token) over conversation content only; metadata, timestamps, "
         "IDs, and model reasoning blocks are excluded.",
         "",

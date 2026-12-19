@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -111,6 +112,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_sdeact.add_argument("scar_id")
     p_sact = scars_sub.add_parser("activate", parents=[common], help="Reactivate a deactivated rule")
     p_sact.add_argument("scar_id")
+    p_supd = scars_sub.add_parser("update", parents=[common], help="Edit a rule, scope, category, or kind")
+    p_supd.add_argument("scar_id")
+    p_supd.add_argument("--rule", help="Replacement rule text")
+    p_supd.add_argument("--scope", help="'global' or 'project:<name>'")
+    p_supd.add_argument("--category", help="Category label")
+    p_supd.add_argument("--kind", choices=["permanent_rule", "project_constraint", "user_preference"])
+    p_supd.add_argument("--json", action="store_true")
     p_sviol = scars_sub.add_parser("violations", parents=[common], help="Show recorded rule violations")
     p_sviol.add_argument("--json", action="store_true")
     p_svrec = scars_sub.add_parser("violation", parents=[common], help="Record a violation for a scar")
@@ -137,10 +145,14 @@ def build_parser() -> argparse.ArgumentParser:
                          help="Output directory (default: ./benchmarks/results)")
     p_bench.add_argument("--events", type=int, default=5000, help="Total seeded events across projects (default 5000)")
     p_bench.add_argument("--seed", type=int, default=42)
-    p_bench.add_argument("--provider", choices=["synthetic", "ollama"], default="synthetic",
-                         help="Scenario C responder: synthetic harness (default) or a local Ollama model")
-    p_bench.add_argument("--model", default="llama3.2:3b", help="Ollama model when --provider ollama")
+    p_bench.add_argument("--provider", choices=["synthetic", "ollama", "openai"], default="synthetic",
+                         help="Scenario C responder: synthetic harness (default), local Ollama, or an OpenAI-compatible endpoint")
+    p_bench.add_argument("--model", default=None,
+                         help="Model id for --provider ollama (default llama3.2:3b) or openai (required)")
     p_bench.add_argument("--ollama-url", default="http://127.0.0.1:11434")
+    p_bench.add_argument("--base-url", help="OpenAI-compatible endpoint root for --provider openai (e.g. https://api.tokenrouter.com/v1)")
+    p_bench.add_argument("--api-key-env", default="MOLT_LLM_API_KEY",
+                         help="Environment variable holding the API key for --provider openai (default MOLT_LLM_API_KEY)")
 
     # ---- install-skill ---------------------------------------------------
     p_install = sub.add_parser("install-skill", parents=[common],
@@ -402,6 +414,20 @@ def cmd_scars(args: argparse.Namespace) -> int:
         scar = ledger.activate(args.scar_id)
         _out(f"{scar['id']} -> active: {scar['rule']}")
         return 0
+    if action == "update":
+        scar = ledger.update_scar(
+            args.scar_id, rule=args.rule, scope=args.scope, category=args.category, kind=args.kind
+        )
+        if args.json:
+            _json(scar)
+        else:
+            _out(f"Updated {scar['id']}")
+            _out(f"  Rule:     {scar['rule']}")
+            _out(f"  Scope:    {scar['scope']}")
+            _out(f"  Category: {scar['category']}")
+            _out(f"  Kind:     {scar['kind']}")
+            _out(f"  Status:   {scar['status']}")
+        return 0
     if action == "violation":
         scar = ledger.record_violation(args.scar_id, evidence=args.evidence)
         if args.json:
@@ -475,10 +501,19 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_benchmark(args: argparse.Namespace) -> int:
-    results = run_benchmark(
-        args.out, total_events=args.events, seed=args.seed, provider=args.provider,
-        ollama_model=args.model, ollama_url=args.ollama_url,
-    )
+    kwargs: dict[str, Any] = {"total_events": args.events, "seed": args.seed, "provider": args.provider}
+    if args.provider == "ollama":
+        kwargs["ollama_model"] = args.model or "llama3.2:3b"
+        kwargs["ollama_url"] = args.ollama_url
+    elif args.provider == "openai":
+        if not args.model or not args.base_url:
+            raise MoltError("--provider openai requires --model and --base-url")
+        if not os.environ.get(args.api_key_env):
+            raise MoltError(f"Environment variable {args.api_key_env} is not set")
+        kwargs["openai_model"] = args.model
+        kwargs["openai_base_url"] = args.base_url
+        kwargs["openai_api_key_env"] = args.api_key_env
+    results = run_benchmark(args.out, **kwargs)
     out = Path(args.out).resolve()
     a, b, c = results["scenario_a_audit"], results["scenario_b_molt"], results["scenario_c_scar_ledger"]
     _out("MOLT BENCHMARK COMPLETE")

@@ -35,7 +35,7 @@ library and stores everything under a local directory (`~/.molt` by default).
 | `redact.py` | Secret redaction for generated memory files. |
 | `recall.py` | Local search and context assembly: handoff sections, applicable active scars, archived transcript matches; truncates to a context budget. |
 | `core.py` | High-level operations: discover, select session, `perform_molt`, status. |
-| `benchmark.py` | Seeded 5,000-event dataset generator and scenarios A/B/C; JSON + Markdown reports. |
+| `benchmark.py` | Seeded 5,000-event dataset generator and scenarios A/B/C (synthetic harness, local Ollama, or any OpenAI-compatible endpoint); JSON + Markdown reports. |
 | `cli.py` | `argparse` CLI. |
 
 ## Data flow
