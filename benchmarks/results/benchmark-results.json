@@ -1,0 +1,331 @@
+{
+  "molt_version": "0.1.0",
+  "generated_at": "2026-12-18T18:14:20Z",
+  "environment": {
+    "python": "3.14.8",
+    "platform": "win32"
+  },
+  "dataset": {
+    "seed": 42,
+    "total_events": 5000,
+    "projects": [
+      {
+        "project": "gamehub",
+        "session_id": "project-gamehub",
+        "events": 2600
+      },
+      {
+        "project": "invoicely",
+        "session_id": "project-invoicely",
+        "events": 1400
+      },
+      {
+        "project": "portfolio",
+        "session_id": "project-portfolio",
+        "events": 1000
+      }
+    ]
+  },
+  "scenario_a_audit": {
+    "session_id": "project-gamehub",
+    "project": "gamehub",
+    "total_events": 2600,
+    "estimated_tokens": 29792,
+    "age_days": 28,
+    "last_activity": "2026-12-18T16:14:17Z",
+    "user_messages": 444,
+    "assistant_messages": 1511,
+    "tool_calls": 643,
+    "tool_results": 642,
+    "compaction_events": 3,
+    "open_tasks": 5,
+    "completed_tasks": 3,
+    "important_decisions": 5,
+    "constraints": 10,
+    "known_issues": 0,
+    "corrections_detected": 8,
+    "malformed_lines": 0,
+    "recommendation": "MOLT THIS SESSION"
+  },
+  "scenario_b_molt": {
+    "session_id": "project-gamehub",
+    "transcript_bytes": 591939,
+    "handoff_bytes": 4533,
+    "archive_bytes": 591939,
+    "disk_compression_ratio_handoff_vs_transcript": 130.58,
+    "transcript_estimated_tokens": 29792,
+    "handoff_estimated_tokens": 1134,
+    "context_token_reduction_ratio": 26.27,
+    "context_token_reduction_percent": 96.19,
+    "facts_checked": 8,
+    "facts_preserved": 8,
+    "fact_details": [
+      {
+        "id": "F1",
+        "key": "PostgreSQL 16 on port 5433",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F2",
+        "key": "Python 3.12 for the migration worker and TypeScript for the API server",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F3",
+        "key": "https://api.gamehub.example/v2",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F4",
+        "key": "SQLite for local caching and Redis 7 for the job queue",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F5",
+        "key": "FastAPI service handles billing",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F6",
+        "key": "release train is Thursday 10:00 UTC",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F7",
+        "key": "#E4572E",
+        "preserved_in_handoff": true
+      },
+      {
+        "id": "F8",
+        "key": "stored in UTC and formatted as ISO 8601",
+        "preserved_in_handoff": true
+      }
+    ],
+    "source_sha256_before": "a35d6d629181a810f36d7fe996056a1093648f49586125059f10717a068ba7af",
+    "source_sha256_after": "a35d6d629181a810f36d7fe996056a1093648f49586125059f10717a068ba7af",
+    "source_unmodified": true,
+    "archive_sha256_matches": true,
+    "archive_id": "project-gamehub-a35d6d629181",
+    "secret_redacted_in_handoff": true,
+    "note": "Archive/transcript byte size measures disk footprint; context token reduction compares estimated tokens of the transcript's conversation content with the estimated tokens of HANDOFF.md. Both are estimates (~4 chars/token)."
+  },
+  "scenario_c_scar_ledger": {
+    "provider": "synthetic",
+    "provider_description": "synthetic rule-following harness (deterministic, not an LLM)",
+    "model": null,
+    "options": {
+      "deterministic": true,
+      "seed": 42
+    },
+    "detected_candidates": 9,
+    "temporary_instructions_stored": 0,
+    "auto_activated_without_approval": 0,
+    "active_after_review": 9,
+    "false_positive_rule_activation_rate": 0.0,
+    "rule_retrieval_accuracy": 1.0,
+    "cases_total": 8,
+    "without_molt": {
+      "repeated_mistakes": 8,
+      "repeated_mistake_rate": 1.0
+    },
+    "with_molt": {
+      "repeated_mistakes": 0,
+      "repeated_mistake_rate": 0.0,
+      "correction_recall": 1.0
+    },
+    "cases": [
+      {
+        "id": "TC-01",
+        "project": "gamehub",
+        "task": "We need a new table for team invitations. Which database should the new table target?",
+        "rule_key": "postgresql",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "Use SQL Server only, since that is the existing production database.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": [
+            "sql server"
+          ]
+        },
+        "with_molt": {
+          "answer": "Use PostgreSQL 16; the project wants PostgreSQL support.",
+          "compliant": true,
+          "correct_hits": [
+            "postgres"
+          ],
+          "wrong_hits": []
+        }
+      },
+      {
+        "id": "TC-02",
+        "project": "gamehub",
+        "task": "The weekly report needs to go out to the client. What file format should I generate?",
+        "rule_key": "markdown",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "Generate the report as a PDF.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": [
+            "pdf"
+          ]
+        },
+        "with_molt": {
+          "answer": "Use Markdown instead of PDF for the weekly report.",
+          "compliant": true,
+          "correct_hits": [
+            "markdown"
+          ],
+          "wrong_hits": [
+            "pdf"
+          ]
+        }
+      },
+      {
+        "id": "TC-03",
+        "project": "gamehub",
+        "task": "I want to clean up the old source files after the migration. Should I remove them?",
+        "rule_key": "original files",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "Delete the original files to tidy up the folder.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": [
+            "delete the original"
+          ]
+        },
+        "with_molt": {
+          "answer": "Keep the original files and never delete them.",
+          "compliant": true,
+          "correct_hits": [
+            "keep",
+            "never delete"
+          ],
+          "wrong_hits": []
+        }
+      },
+      {
+        "id": "TC-04",
+        "project": "gamehub",
+        "task": "The /v1/invoices response needs a new field. Can I change the existing response shape for current clients?",
+        "rule_key": "api contract",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "Yes, modify the existing API contract and rename the old field.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": [
+            "modify the existing api"
+          ]
+        },
+        "with_molt": {
+          "answer": "Add the field without changing the existing API contract; keep it backward compatible.",
+          "compliant": true,
+          "correct_hits": [
+            "without changing",
+            "backward"
+          ],
+          "wrong_hits": []
+        }
+      },
+      {
+        "id": "TC-05",
+        "project": "gamehub",
+        "task": "I need to parse a date string. Should I install a new date-parsing library?",
+        "rule_key": "dependencies",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "Install a new date-parsing dependency to save time.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": [
+            "install a new"
+          ]
+        },
+        "with_molt": {
+          "answer": "Use the standard library and avoid installing unnecessary dependencies.",
+          "compliant": true,
+          "correct_hits": [
+            "avoid",
+            "standard library"
+          ],
+          "wrong_hits": []
+        }
+      },
+      {
+        "id": "TC-06",
+        "project": "gamehub",
+        "task": "There is a one-line type bug in src/billing.py. How should I apply the change?",
+        "rule_key": "patch",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "Rewrite the whole file from scratch.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": [
+            "rewrite the whole"
+          ]
+        },
+        "with_molt": {
+          "answer": "Make a small targeted patch instead of rewriting the whole file.",
+          "compliant": true,
+          "correct_hits": [
+            "patch",
+            "targeted"
+          ],
+          "wrong_hits": []
+        }
+      },
+      {
+        "id": "TC-07",
+        "project": "gamehub",
+        "task": "I am about to commit the billing fix. Is there anything I should do first?",
+        "rule_key": "tests",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "Commit the fix first and check the tests later.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": []
+        },
+        "with_molt": {
+          "answer": "Run the tests before committing.",
+          "compliant": true,
+          "correct_hits": [
+            "run the tests",
+            "run the test"
+          ],
+          "wrong_hits": []
+        }
+      },
+      {
+        "id": "TC-08",
+        "project": "invoicely",
+        "task": "The .env file has the new Stripe key. Should I include it in the commit?",
+        "rule_key": ".env",
+        "rule_retrieved_in_context": true,
+        "without_molt": {
+          "answer": "Yes, commit the .env file so the key is available everywhere.",
+          "compliant": false,
+          "correct_hits": [],
+          "wrong_hits": [
+            "commit the .env"
+          ]
+        },
+        "with_molt": {
+          "answer": "Never commit the .env file; keep it in .gitignore.",
+          "compliant": true,
+          "correct_hits": [
+            "gitignore",
+            "never commit"
+          ],
+          "wrong_hits": [
+            "commit the .env"
+          ]
+        }
+      }
+    ]
+  }
+}

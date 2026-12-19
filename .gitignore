@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+benchmarks/results*/demo-openclaw/
+benchmarks/results*/demo-molt-home/
+benchmarks/results*/demo-*/
+demo-molt-home/
+.molt/
