@@ -100,12 +100,17 @@ Tested on Windows with **OpenClaw 2026.12.16** (npm) and a local Ollama
   `~/.molt/archive/demo/HANDOFF.md`, and detected the user's correction
   "No, don't use SQL Server. I want PostgreSQL support too." as `SCAR-001`.
 - After approving `SCAR-001`, the next message in session `agent:main:demo`
-  triggered the `agent:bootstrap` hook, which wrote
-  `~/.molt/recall/demo.boot.md` containing the handoff and `[SCAR-001]`.
-- Caveat: on this CPU-only machine the 3B model's full OpenClaw prompt
-  (~15K tokens) was too slow for an interactive reply and hit the built-in
-  compaction threshold; the seeded demo/benchmark (also used for the video)
-  does not depend on model speed.
+  ("Which database should we use for the new table?") triggered the
+  `agent:bootstrap` hook, which refreshed `~/.molt/recall/demo.boot.md` with the
+  handoff and `[SCAR-001]`. With a hosted OpenAI-compatible model configured in
+  OpenClaw (a DeepSeek V4.1 Flash free route via TokenRouter), the agent replied
+  in 56s: **"PostgreSQL — no SQL Server."** - following the approved scar.
+- Provider-reported token usage from that run (10,255) was read from the SQLite
+  transcript and reported separately from the character-based estimate.
+- Caveat: the earlier local CPU-only Ollama `llama3.2:3b` attempt had a ~15K
+  token OpenClaw prompt that was too slow for an interactive reply and hit the
+  built-in compaction threshold; the seeded demo/benchmark does not depend on
+  model speed.
 
 In an OpenClaw chat, invoke `/molt audit`, `/molt molt`, `/molt recall`,
 `/molt scars`, or `/molt status`. The bundled launcher
