@@ -11,3 +11,11 @@ benchmarks/results*/demo-molt-home/
 benchmarks/results*/demo-*/
 demo-molt-home/
 .molt/
+# demo video outputs (scene source + recorder are tracked)
+demo-video/_video/
+demo-video/work/
+demo-video/shots/
+demo-video/*.webm
+demo-video/*.mp4
+# local submission draft
+devto-post-draft.md

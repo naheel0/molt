@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Molt - demo</title>
+<style>
+  :root{
+    --bg:#070b14; --bg2:#0b1220; --panel:#0e1626; --panel2:#111c30; --line:#1e2c47;
+    --text:#e6edf7; --muted:#8fa3bf; --dim:#62748f;
+    --accent:#ff7a59; --accent2:#ffb38a; --green:#3ddc97; --blue:#6aa8ff; --yellow:#ffd166; --purple:#b79cff;
+    --mono:"Cascadia Code","Cascadia Mono",Consolas,"Courier New",monospace;
+    --sans:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--sans);overflow:hidden}
+  #stage{position:relative;width:1536px;height:864px;overflow:hidden;
+    background:
+      radial-gradient(900px 520px at 82% -10%, rgba(255,122,89,.12), transparent 60%),
+      radial-gradient(760px 480px at -8% 108%, rgba(106,168,255,.10), transparent 60%),
+      linear-gradient(180deg,#070b14 0%, #0a1020 100%);
+  }
+  #stage::before{content:"";position:absolute;inset:0;
+    background-image:linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px);
+    background-size:48px 48px; pointer-events:none}
+  #topbar{position:absolute;top:0;left:0;right:0;height:60px;display:flex;align-items:center;justify-content:space-between;
+    padding:0 34px;border-bottom:1px solid rgba(255,255,255,.06);background:rgba(7,11,20,.72);backdrop-filter:blur(6px);z-index:20}
+  #brand{display:flex;align-items:center;gap:12px;font-weight:700;letter-spacing:.4px;font-size:19px}
+  #brand .logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(145deg,#ff7a59,#e2472a);display:flex;align-items:center;justify-content:center;font-size:19px;box-shadow:0 6px 22px rgba(255,122,89,.35)}
+  #brand small{font-weight:500;color:var(--muted);font-size:13px;letter-spacing:.2px;margin-left:6px}
+  #steps{display:flex;gap:8px}
+  .step{font-size:12.5px;color:var(--dim);padding:6px 12px;border-radius:999px;border:1px solid transparent;transition:all .4s ease}
+  .step.on{color:var(--text);background:rgba(255,122,89,.14);border-color:rgba(255,122,89,.45)}
+  .step.done{color:var(--green)}
+  .scene{position:absolute;inset:60px 0 0 0;padding:34px 44px 40px;opacity:0;transform:translateY(14px);transition:opacity .55s ease,transform .55s ease;pointer-events:none;z-index:5}
+  .scene.active{opacity:1;transform:none;pointer-events:auto}
+  .scene h2{margin:0 0 20px 0;font-size:30px;font-weight:700;letter-spacing:.1px;display:flex;align-items:center;gap:14px}
+  .num{display:inline-flex;width:42px;height:42px;border-radius:12px;align-items:center;justify-content:center;font-size:19px;font-weight:800;
+    background:rgba(255,122,89,.15);color:var(--accent);border:1px solid rgba(255,122,89,.35)}
+  .sub{color:var(--muted);font-weight:400;font-size:17px;margin-left:4px}
+
+  /* scene 0 */
+  #s0{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 80px}
+  .big1{font-size:62px;font-weight:800;letter-spacing:-1.5px;line-height:1.06;opacity:0;transform:translateY(20px);transition:all .8s ease}
+  .big2{font-size:76px;font-weight:800;letter-spacing:-2px;line-height:1.06;margin-top:8px;opacity:0;transform:translateY(20px);transition:all .8s ease;
+    background:linear-gradient(95deg,#ff7a59 0%,#ffb38a 55%,#ffd166 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .tagline{margin-top:26px;font-size:23px;color:var(--muted);opacity:0;transform:translateY(12px);transition:all .7s ease}
+  .badges{display:flex;gap:12px;margin-top:34px;opacity:0;transform:translateY(10px);transition:all .7s ease}
+  .badge{font-size:16px;padding:9px 18px;border-radius:999px;border:1px solid var(--line);background:rgba(14,22,38,.8);color:#cdd9ec}
+  .badge.hot{border-color:rgba(255,122,89,.5);color:var(--accent2);background:rgba(255,122,89,.10)}
+  .badge.ok{border-color:rgba(61,220,151,.4);color:var(--green);background:rgba(61,220,151,.08)}
+  .repo{margin-top:22px;font-family:var(--mono);font-size:18px;color:var(--blue);opacity:0;transition:opacity .7s ease}
+
+  /* terminal */
+  .term{background:linear-gradient(180deg,#0d1526,#0a1120);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+  .term-bar{height:38px;display:flex;align-items:center;gap:8px;padding:0 14px;background:rgba(255,255,255,.03);border-bottom:1px solid var(--line);font-size:13px;color:var(--dim);font-family:var(--mono)}
+  .dot{width:11px;height:11px;border-radius:50%}
+  .dot.r{background:#ff5f57}.dot.y{background:#febc2e}.dot.g{background:#28c840}
+  .term-title{margin-left:8px}
+  .term-body{padding:16px 20px 18px;font-family:var(--mono);font-size:18px;line-height:1.42;white-space:pre-wrap}
+  .ps1{color:var(--green)} .cmd{color:#fff}
+  .out{color:#c9d6ea} .k{color:var(--blue)} .v{color:#fff} .hot{color:var(--accent)} .ok{color:var(--green)} .warn{color:var(--yellow)} .dimt{color:var(--dim)}
+  .line{opacity:0;transform:translateY(4px);transition:opacity .16s ease,transform .16s ease}
+  .line.show{opacity:1;transform:none}
+  .typing::after{content:"▋";color:var(--accent);animation:blink 1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+
+  /* scene 1 layout */
+  .two{display:grid;grid-template-columns:1.35fr 1fr;gap:26px;align-items:start}
+  .chips{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .chip{background:linear-gradient(180deg,#101a2e,#0c1424);border:1px solid var(--line);border-radius:14px;padding:20px 20px;opacity:0;transform:translateY(14px) scale(.97);transition:all .5s cubic-bezier(.2,.8,.2,1)}
+  .chip.show{opacity:1;transform:none}
+  .chip .n{font-size:40px;font-weight:800;letter-spacing:-.5px;line-height:1}
+  .chip .l{font-size:14.5px;color:var(--muted);margin-top:8px;line-height:1.3}
+  .chip.c1 .n{color:var(--blue)} .chip.c2 .n{color:var(--accent)} .chip.c3 .n{color:var(--yellow)} .chip.c4 .n{color:var(--green)}
+  .rec-card{margin-top:16px;padding:16px 20px;border-radius:14px;border:1px solid rgba(61,220,151,.35);background:rgba(61,220,151,.08);
+    font-family:var(--mono);font-size:17px;color:var(--green);display:flex;align-items:center;gap:10px;opacity:0;transform:translateY(10px);transition:all .5s ease}
+  .rec-card.show{opacity:1;transform:none}
+
+  /* scene 2 */
+  .left-col{display:flex;flex-direction:column;gap:16px}
+  .mini-panel{font-family:var(--mono);font-size:15px;line-height:1.45;padding:14px 18px;border-radius:12px;border:1px solid var(--line);background:rgba(14,22,38,.85);color:#c9d6ea}
+  .handoff{background:linear-gradient(180deg,#0e1729,#0b1322);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45);
+    opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s ease}
+  .handoff.show{opacity:1;transform:none}
+  .handoff .hd{display:flex;align-items:center;justify-content:space-between;padding:11px 16px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:13.5px;color:var(--muted);background:rgba(255,255,255,.03)}
+  .handoff .body{padding:14px 18px 16px;font-family:var(--mono);font-size:13.4px;line-height:1.56;white-space:pre;color:#c9d6ea;overflow:hidden}
+  .h1{color:#fff;font-weight:700} .h2{color:var(--blue);font-weight:700} .src{color:var(--accent2)} .red{color:var(--accent);font-weight:700} .g{color:var(--green)}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-family:var(--sans);padding:4px 10px;border-radius:999px;border:1px solid rgba(61,220,151,.35);color:var(--green);background:rgba(61,220,151,.08)}
+  .pill.warn{border-color:rgba(255,209,102,.35);color:var(--yellow);background:rgba(255,209,102,.07)}
+
+  /* scene 3 */
+  .scar-card{background:linear-gradient(180deg,#101a2e,#0c1424);border:1px solid var(--line);border-radius:14px;padding:20px 22px;font-family:var(--mono);font-size:16px;line-height:1.55}
+  .scar-card .row{display:flex;gap:10px}
+  .scar-card .lab{color:var(--dim);min-width:118px}
+  .scar-card .rul{color:#fff;font-weight:700;font-size:19px}
+  .check{display:inline-flex;align-items:center;gap:6px;color:var(--green);font-weight:700}
+  .arrowflow{display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:15.5px;color:var(--muted);margin-top:14px}
+  .arrowflow .box{padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(14,22,38,.85);color:#c9d6ea}
+  .arrowflow .box.hotbox{border-color:rgba(255,122,89,.5);color:var(--accent2)}
+
+  /* scene 4 */
+  .chat{background:linear-gradient(180deg,#0e1729,#0b1322);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+  .chat .hd{display:flex;align-items:center;justify-content:space-between;padding:11px 16px;border-bottom:1px solid var(--line);font-size:13.5px;color:var(--muted);font-family:var(--mono);background:rgba(255,255,255,.03)}
+  .chat .msgs{padding:18px 18px 20px;display:flex;flex-direction:column;gap:14px;min-height:300px}
+  .bubble{max-width:88%;padding:12px 16px;border-radius:14px;font-size:18px;line-height:1.42;opacity:0;transform:translateY(8px);transition:all .4s ease}
+  .bubble.show{opacity:1;transform:none}
+  .bubble.user{align-self:flex-end;background:rgba(106,168,255,.14);border:1px solid rgba(106,168,255,.35);border-bottom-right-radius:4px}
+  .bubble.bot{align-self:flex-start;background:rgba(255,122,89,.10);border:1px solid rgba(255,122,89,.38);border-bottom-left-radius:4px;font-family:var(--mono);font-size:18px}
+  .bubble.bot .who{font-family:var(--sans);font-size:12.5px;color:var(--muted);margin-bottom:5px;display:flex;gap:8px;align-items:center}
+  .hookline{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:15px;color:#c9d6ea;opacity:0;transform:translateX(-6px);transition:all .4s ease}
+  .hookline.show{opacity:1;transform:none}
+  .hookline .tick{color:var(--green);font-weight:700}
+
+  /* scene 5 */
+  .metrics{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  .metric{background:linear-gradient(180deg,#101a2e,#0c1424);border:1px solid var(--line);border-radius:16px;padding:24px 26px;opacity:0;transform:translateY(16px) scale(.98);transition:all .55s cubic-bezier(.2,.8,.2,1)}
+  .metric.show{opacity:1;transform:none}
+  .metric .big{font-size:50px;font-weight:800;letter-spacing:-1px;line-height:1.05}
+  .metric .big small{font-size:26px;font-weight:700;color:var(--muted);letter-spacing:0}
+  .metric .lab{font-size:16.5px;color:var(--muted);margin-top:10px;line-height:1.35}
+  .metric.m1 .big{color:var(--green)} .metric.m2 .big{color:var(--accent)} .metric.m3 .big{color:var(--yellow)} .metric.m4 .big{color:var(--blue)}
+  .foot{margin-top:18px;font-size:13.5px;color:var(--dim);line-height:1.5}
+
+  /* scene 6 */
+  #s6{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+  #s6 .logo-big{font-size:88px;font-weight:800;letter-spacing:-3px;background:linear-gradient(95deg,#ff7a59,#ffb38a 60%,#ffd166);-webkit-background-clip:text;background-clip:text;color:transparent;line-height:1}
+  #s6 .tag{font-size:30px;font-weight:600;margin-top:14px;color:#e9f0fb}
+  #s6 .row{display:flex;gap:14px;margin-top:34px}
+  #s6 .repo{font-size:20px;color:var(--blue);opacity:1}
+  #progress{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(255,255,255,.05);z-index:30}
+  #progress i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#ff7a59,#ffd166);box-shadow:0 0 12px rgba(255,122,89,.6)}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="topbar">
+    <div id="brand"><span class="logo">🦞</span> MOLT <small>memory lifecycle for OpenClaw</small></div>
+    <div id="steps">
+      <span class="step" data-s="1">Audit</span>
+      <span class="step" data-s="2">Molt</span>
+      <span class="step" data-s="3">Scars</span>
+      <span class="step" data-s="4">OpenClaw hook</span>
+      <span class="step" data-s="5">Proof</span>
+    </div>
+  </div>
+
+  <!-- 0 title -->
+  <section class="scene" id="s0">
+    <div class="big1" id="t1">Your agent forgets.</div>
+    <div class="big2" id="t2">Molt remembers why.</div>
+    <div class="tagline" id="t3">An evidence-backed memory lifecycle for OpenClaw agents</div>
+    <div class="badges" id="t4">
+      <span class="badge hot">OpenClaw Challenge · Round 2</span>
+      <span class="badge">Workshop Wonders</span>
+      <span class="badge ok">Local-first · stdlib Python</span>
+    </div>
+    <div class="repo" id="t5">github.com/naheel0/molt</div>
+  </section>
+
+  <!-- 1 audit -->
+  <section class="scene" id="s1">
+    <h2><span class="num">1</span> Audit every session <span class="sub">— events, tokens, tasks, decisions, corrections</span></h2>
+    <div class="two">
+      <div class="term">
+        <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="term-title">molt — audit</span></div>
+        <div class="term-body" style="min-height:430px">
+          <div><span class="ps1">❯</span> <span id="a-cmd" class="cmd"></span></div>
+          <div id="a-out"></div>
+        </div>
+      </div>
+      <div>
+        <div class="chips">
+          <div class="chip c1" id="ch1"><div class="n">2,600</div><div class="l">events in one month-old session</div></div>
+          <div class="chip c2" id="ch2"><div class="n">29.8K</div><div class="l">estimated tokens (conversation content only)</div></div>
+          <div class="chip c3" id="ch3"><div class="n">8</div><div class="l">corrections detected as scar candidates</div></div>
+          <div class="chip c4" id="ch4"><div class="n">28 days</div><div class="l">age · 5 open tasks · 5 decisions</div></div>
+        </div>
+        <div class="rec-card" id="rec"><span>➜</span> Recommendation: MOLT THIS SESSION</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 molt -->
+  <section class="scene" id="s2">
+    <h2><span class="num">2</span> Molt it <span class="sub">— byte-exact archive + evidence-backed HANDOFF.md</span></h2>
+    <div class="two" style="grid-template-columns:0.95fr 1.15fr;gap:22px">
+      <div class="left-col">
+        <div class="term">
+          <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="term-title">molt — molt</span></div>
+          <div class="term-body" style="font-size:16.5px;min-height:216px">
+            <div><span class="ps1">❯</span> <span id="m-cmd" class="cmd"></span></div>
+            <div id="m-out"></div>
+          </div>
+        </div>
+        <div class="mini-panel">
+          <span class="g">✓</span> original transcript SHA-256 unchanged<br>
+          <span class="g">✓</span> archive copy verified against source checksum<br>
+          <span class="g">✓</span> re-running molt is idempotent (no duplicate archive)<br>
+          <span class="g">✓</span> secrets redacted from generated memory
+        </div>
+      </div>
+      <div class="handoff" id="handoff-panel">
+        <div class="hd"><span>~/.molt/archive/gamehub/HANDOFF.md</span><span class="pill">every item has [src: …]</span></div>
+        <div class="body" id="h-body">
+<span class="h1"># Project Handoff</span>
+<span class="h2">## Project Overview</span>
+- <span class="hot">Goal:</span> We are building GameHub, a browser game platform…
+<span class="h2">## Important Decisions</span>
+- We decided the staging database is PostgreSQL 16 on port 5433. <span class="src">[src: …#e00105]</span>
+- We will use Python 3.12 for the migration worker and TypeScript. <span class="src">[src: …#e00439]</span>
+- We chose SQLite for local caching and Redis 7 for the job queue. <span class="src">[src: …#e01108]</span>
+<span class="h2">## Constraints</span>
+- The OPENAI_API_KEY=<span class="red">[REDACTED]</span> value must come from env vars. <span class="src">[src: …#e01665]</span>
+- Remember, always run the tests before committing. <span class="src">[src: …#e02212]</span>
+<span class="h2">## Lessons Learned</span>
+- No active scars yet. Corrections become rules after <span class="hot">molt scars review</span>.
+- 7 correction candidate(s) awaiting review
+<span class="h2">## Original Session References</span>
+- Archive ID: project-gamehub-7aa16bc1ce3f
+- SHA-256: 7aa16bc1ce3f…  <span class="g">Archive integrity: sha256 verified</span>
+<span class="h2">## Last Updated</span>
+- 2026-12-19 (generator: extractive)
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 scars -->
+  <section class="scene" id="s3">
+    <h2><span class="num">3</span> Corrections become approved rules <span class="sub">— never auto-activated</span></h2>
+    <div class="two" style="grid-template-columns:1.05fr 1fr;gap:22px">
+      <div class="left-col">
+        <div class="term">
+          <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="term-title">molt — scars</span></div>
+          <div class="term-body" style="font-size:16.5px;min-height:120px">
+            <div><span class="ps1">❯</span> <span id="sc-cmd" class="cmd"></span></div>
+            <div id="sc-out"></div>
+          </div>
+        </div>
+        <div class="scar-card" id="scar-card">
+          <div class="row"><span class="lab">SCAR-001</span><span class="rul">Don't use SQL Server. I want PostgreSQL support too.</span></div>
+          <div class="row"><span class="lab">Original</span><span>"No, don't use SQL Server. I want PostgreSQL support too."</span></div>
+          <div class="row"><span class="lab">Category</span><span>database</span></div>
+          <div class="row"><span class="lab">Scope</span><span>global (all projects)</span></div>
+          <div class="row"><span class="lab">Source</span><span>project-gamehub#e00183 · Confidence: high</span></div>
+          <div class="row"><span class="lab">Status</span><span id="scar-status"><span class="warn">Candidate</span> → <span class="check">✓ Approved · active</span></span></div>
+        </div>
+      </div>
+      <div>
+        <div class="term">
+          <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="term-title">molt — recall</span></div>
+          <div class="term-body" style="font-size:15.5px;min-height:190px">
+            <div><span class="ps1">❯</span> <span id="r-cmd" class="cmd"></span></div>
+            <div id="r-out"></div>
+          </div>
+        </div>
+        <div class="arrowflow" id="flow">
+          <span class="box">7 candidates</span><span>→</span><span class="box">review</span><span>→</span><span class="box hotbox">1 approved</span><span>→</span><span class="box">0 active before → 1 active after</span>
+        </div>
+        <div class="mini-panel" style="margin-top:16px;font-size:14.5px">
+          <span class="g">✓</span> temporary instructions ("for now…") are never stored<br>
+          <span class="g">✓</span> duplicates refused · every change in <span style="color:#c9d6ea">scars/history.jsonl</span><br>
+          <span class="g">✓</span> <span style="color:#c9d6ea">molt scars update &lt;id&gt; --rule/--scope/--category</span> edits before approval
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 live openclaw -->
+  <section class="scene" id="s4">
+    <h2><span class="num">4</span> Live in OpenClaw <span class="sub">— the hook loads handoff + scars at session start</span></h2>
+    <div class="two" style="grid-template-columns:0.92fr 1.08fr;gap:22px">
+      <div class="left-col">
+        <div class="mini-panel" style="font-size:15.5px">
+          <div class="hookline" id="hk1"><span class="tick">✓</span> OpenClaw 2026.12.16 · gateway health OK</div>
+          <div class="hookline" id="hk2"><span class="tick">✓</span> internal-hooks=loaded · 1 internal hook handler</div>
+          <div class="hookline" id="hk3"><span class="tick">✓</span> agent:bootstrap → <span style="color:#ffb38a">~/.molt/recall/demo.boot.md</span></div>
+          <div class="hookline" id="hk4"><span class="tick">✓</span> loaded HANDOFF.md + [SCAR-001] into context</div>
+        </div>
+        <div class="mini-panel" style="font-size:14.5px;line-height:1.6">
+          <span class="h1" style="font-family:var(--mono)"># MOLT RECALL (auto-loaded)</span><br>
+          <span style="color:var(--hot)">## Active Scars (approved rules - follow them)</span><br>
+          - [SCAR-001] Don't use SQL Server. I want PostgreSQL support too.<br>
+          <span style="color:var(--dim)">&nbsp;&nbsp;(scope: global; source: 644dea2d…#5d9ee5b2)</span>
+        </div>
+        <div class="mini-panel" style="font-size:14px;color:var(--muted)">
+          Live turn via hosted <span style="color:#c9d6ea">deepseek/deepseek-v4.1-flash-1214-free</span> · provider usage captured from transcript
+        </div>
+      </div>
+      <div class="chat">
+        <div class="hd"><span>agent:main:demo</span><span>OpenClaw chat</span></div>
+        <div class="msgs">
+          <div class="bubble user" id="b1">Which database should we use for the new table?</div>
+          <div class="bubble bot" id="b2"><div class="who">🦞 Molt-loaded agent <span class="pill" style="font-size:11.5px;padding:2px 8px">followed SCAR-001</span></div><span id="b2-text"></span></div>
+          <div class="bubble user" id="b3" style="font-size:15.5px;background:rgba(255,255,255,.04);border-color:var(--line);color:var(--muted)">Earlier, without the hook: <span style="color:#ffd166">"Use SQL Server only."</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 proof -->
+  <section class="scene" id="s5">
+    <h2><span class="num">5</span> Measured, reproducible, honest <span class="sub">— seeded 5,000-event benchmark, real runs</span></h2>
+    <div class="metrics">
+      <div class="metric m1" id="m1"><div class="big">8 / 8</div><div class="lab">planted facts preserved in HANDOFF.md — every item traceable to its source event</div></div>
+      <div class="metric m2" id="m2"><div class="big">−96.19%</div><div class="lab">estimated context tokens: 29,792 → 1,134 (26.3× fewer) while the archive stays byte-exact</div></div>
+      <div class="metric m3" id="m3"><div class="big">5/8 → 0/8</div><div class="lab">repeated mistakes without → with Molt · hosted DeepSeek V4.1 Flash, 8 cases, temp 0</div></div>
+      <div class="metric m4" id="m4"><div class="big">SHA unchanged</div><div class="lab">original transcript untouched · archive checksum verified · secret redacted · 0 candidates auto-activated</div></div>
+    </div>
+    <div class="foot">Also measured: synthetic rule-following harness 8/8 → 0/8 · local Ollama llama3.2:3b 6/8 → 1/8 · 100% rule retrieval · token counts are estimates (~4 chars/token, conversation content only) · full details and caveats in BENCHMARKS.md</div>
+  </section>
+
+  <!-- 6 end -->
+  <section class="scene" id="s6">
+    <div class="logo-big" id="e1">Molt</div>
+    <div class="tag" id="e2">Your agent forgets. Molt remembers why.</div>
+    <div class="row" id="e3">
+      <span class="badge hot">OpenClaw Challenge Round 2</span>
+      <span class="badge">Workshop Wonders</span>
+      <span class="badge ok">#openclawchallenge</span>
+    </div>
+    <div class="repo" id="e4" style="margin-top:34px">github.com/naheel0/molt</div>
+  </section>
+
+  <div id="progress"><i id="pbar"></i></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const TOTAL_MS = 82000;
+let t0 = performance.now();
+function tickProgress(){
+  const pct = Math.min(100, ((performance.now() - t0) / TOTAL_MS) * 100);
+  $("pbar").style.width = pct + "%";
+  if (pct < 100) requestAnimationFrame(tickProgress);
+}
+requestAnimationFrame(tickProgress);
+
+function show(id){ document.querySelectorAll(".scene").forEach(s => s.classList.remove("active")); $(id).classList.add("active"); }
+function step(n){
+  document.querySelectorAll(".step").forEach(el => {
+    const s = +el.dataset.s;
+    el.classList.toggle("on", s === n);
+    el.classList.toggle("done", s < n);
+  });
+}
+async function typeInto(el, text, msPerChar = 26){
+  el.classList.add("typing");
+  for (let i = 0; i < text.length; i++){
+    el.textContent += text[i];
+    await sleep(msPerChar);
+  }
+  el.classList.remove("typing");
+}
+function line(container, html, cls = ""){
+  const d = document.createElement("div");
+  d.className = "line " + cls;
+  d.innerHTML = html;
+  container.appendChild(d);
+  requestAnimationFrame(() => d.classList.add("show"));
+  return d;
+}
+async function lines(container, arr, gap = 70){
+  for (const item of arr){
+    if (Array.isArray(item)) line(container, item[0], item[1] || "");
+    else line(container, item);
+    await sleep(gap);
+  }
+}
+const wait = (ms) => sleep(ms);
+
+async function run(){
+  // ---------- scene 0: title ----------
+  show("s0"); step(0);
+  await wait(350); $("t1").style.opacity = 1; $("t1").style.transform = "none";
+  await wait(950); $("t2").style.opacity = 1; $("t2").style.transform = "none";
+  await wait(1050); $("t3").style.opacity = 1; $("t3").style.transform = "none";
+  await wait(850); $("t4").style.opacity = 1; $("t4").style.transform = "none";
+  await wait(650); $("t5").style.opacity = 1;
+  await wait(3000);
+
+  // ---------- scene 1: audit ----------
+  show("s1"); step(1);
+  await wait(550);
+  await typeInto($("a-cmd"), "molt audit --session project-gamehub", 22);
+  await wait(250);
+  await lines($("a-out"), [
+    "",
+    '<span class="hot" style="font-weight:700">MOLT AUDIT</span>',
+    "",
+    '<span class="k">Session:</span> project-gamehub     <span class="k">Project:</span> gamehub',
+    '<span class="k">Events:</span> 2,600                <span class="k">Age:</span> 28 days',
+    '<span class="k">Estimated Tokens:</span> 29.8K <span class="dimt">(estimated)</span>',
+    '<span class="k">Last Activity:</span> Today',
+    "",
+    '<span class="k">Open Tasks:</span> 5          <span class="k">Completed Tasks:</span> 3',
+    '<span class="k">Important Decisions:</span> 5   <span class="k">Constraints:</span> 10',
+    '<span class="k">Corrections Detected:</span> 8',
+    "",
+    'Recommendation: <span class="ok" style="font-weight:700">MOLT THIS SESSION</span>'
+  ], 85);
+  $("ch1").classList.add("show"); await wait(180);
+  $("ch2").classList.add("show"); await wait(180);
+  $("ch3").classList.add("show"); await wait(180);
+  $("ch4").classList.add("show"); await wait(220);
+  $("rec").classList.add("show");
+  await wait(4200);
+
+  // ---------- scene 2: molt ----------
+  show("s2"); step(2);
+  await wait(500);
+  await typeInto($("m-cmd"), "molt molt --session project-gamehub", 22);
+  await wait(200);
+  await lines($("m-out"), [
+    "",
+    '<span class="hot" style="font-weight:700">MOLT COMPLETE</span>',
+    '<span class="k">Archive:</span> project-gamehub-7aa16bc1ce3f <span class="ok">(created)</span>',
+    '<span class="k">Handoff:</span> ~/.molt/archive/gamehub/HANDOFF.md',
+    '<span class="k">Tokens:</span> transcript 29,792 → handoff 1,134 <span class="dimt">(estimated)</span>',
+    '<span class="k">Corrections:</span> 8 detected → <span class="warn">7 candidates pending review</span>'
+  ], 140);
+  await wait(250);
+  $("handoff-panel").classList.add("show");
+  await wait(5600);
+
+  // ---------- scene 3: scars ----------
+  show("s3"); step(3);
+  await wait(500);
+  await typeInto($("sc-cmd"), "molt scars approve SCAR-001", 22);
+  await wait(250);
+  await lines($("sc-out"), [
+    "",
+    'SCAR-001 → <span class="ok" style="font-weight:700">active</span>: Don\'t use SQL Server. I want PostgreSQL support too.'
+  ], 150);
+  await wait(1800);
+  await typeInto($("r-cmd"), "molt recall --project gamehub", 22);
+  await wait(250);
+  await lines($("r-out"), [
+    "",
+    '<span class="hot">## Active Scars (approved rules - follow them)</span>',
+    '- [SCAR-001] Don\'t use SQL Server. I want PostgreSQL support too.',
+    '  <span class="dimt">(scope: global; source: project-gamehub#e00183)</span>'
+  ], 180);
+  $("flow").style.transition = "opacity .5s ease"; $("flow").style.opacity = 1;
+  await wait(3600);
+
+  // ---------- scene 4: live OpenClaw ----------
+  show("s4"); step(4);
+  await wait(700);
+  for (const id of ["hk1", "hk2", "hk3", "hk4"]){ $(id).classList.add("show"); await wait(620); }
+  await wait(600);
+  $("b1").classList.add("show"); await wait(1400);
+  $("b2").classList.add("show");
+  await typeInto($("b2-text"), "Use PostgreSQL for the new table, not SQL Server.", 36);
+  await wait(1700);
+  $("b3").classList.add("show");
+  await wait(4500);
+
+  // ---------- scene 5: proof ----------
+  show("s5"); step(5);
+  await wait(650);
+  for (const id of ["m1", "m2", "m3", "m4"]){ $(id).classList.add("show"); await wait(560); }
+  await wait(8000);
+
+  // ---------- scene 6: end ----------
+  show("s6"); step(6);
+  await wait(1400);
+  await wait(6500);
+  window.__done = true;
+}
+run();
+</script>
+</body>
+</html>
