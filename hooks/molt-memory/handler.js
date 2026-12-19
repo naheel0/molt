@@ -17,6 +17,21 @@ function slug(value) {
     .slice(0, 64);
 }
 
+function projectsWithHandoff() {
+  try {
+    return fs
+      .readdirSync(path.join(MOLT_HOME, "archive"), { withFileTypes: true })
+      .filter(
+        (d) =>
+          d.isDirectory() &&
+          fs.existsSync(path.join(MOLT_HOME, "archive", d.name, "HANDOFF.md"))
+      )
+      .map((d) => d.name);
+  } catch {
+    return [];
+  }
+}
+
 function projectFromContext(ctx) {
   const key = ctx && typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
   if (key.includes(":")) {
@@ -32,6 +47,10 @@ function projectFromContext(ctx) {
       return base;
     }
   }
+  // Default main sessions have no project in their key. If Molt has exactly one
+  // project handoff, it is unambiguous which memory belongs to this session.
+  const projects = projectsWithHandoff();
+  if (projects.length === 1) return projects[0];
   return null;
 }
 

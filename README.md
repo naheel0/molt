@@ -80,9 +80,32 @@ molt install-skill --with-hook
 # and the optional hook to <openclaw>/hooks/molt-memory/
 
 openclaw skills list                 # the "molt" skill should appear
-openclaw hooks info molt-memory      # optional session-start hook
+# `openclaw hooks enable` is offline-only: stop the Gateway first, then:
 openclaw hooks enable molt-memory
+openclaw hooks info molt-memory      # Ready, events: agent:bootstrap, command:new, command:reset
+openclaw gateway start               # or: openclaw gateway run
 ```
+
+### Verified live against OpenClaw
+
+Tested on Windows with **OpenClaw 2026.12.16** (npm) and a local Ollama
+`llama3.2:3b` model:
+
+- `openclaw skills list` showed `molt` ready from the workspace skill.
+- After stopping the Gateway and running `openclaw hooks enable molt-memory`,
+  the Gateway logged `internal-hooks=loaded` and `loaded 1 internal hook handler`.
+- Molt discovered a real live session from
+  `~/.openclaw/agents/main/agent/openclaw-agent.sqlite` (including a
+  zstd-compressed `event_zstd` row), archived it byte-for-byte, wrote
+  `~/.molt/archive/demo/HANDOFF.md`, and detected the user's correction
+  "No, don't use SQL Server. I want PostgreSQL support too." as `SCAR-001`.
+- After approving `SCAR-001`, the next message in session `agent:main:demo`
+  triggered the `agent:bootstrap` hook, which wrote
+  `~/.molt/recall/demo.boot.md` containing the handoff and `[SCAR-001]`.
+- Caveat: on this CPU-only machine the 3B model's full OpenClaw prompt
+  (~15K tokens) was too slow for an interactive reply and hit the built-in
+  compaction threshold; the seeded demo/benchmark (also used for the video)
+  does not depend on model speed.
 
 In an OpenClaw chat, invoke `/molt audit`, `/molt molt`, `/molt recall`,
 `/molt scars`, or `/molt status`. The bundled launcher

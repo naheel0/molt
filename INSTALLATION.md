@@ -67,17 +67,28 @@ This copies:
   skill works even when Molt is not pip-installed)
 - `<openclaw>/hooks/molt-memory/HOOK.md` and `handler.js` (with `--with-hook`)
 
-Then restart the Gateway (or start a new chat with `/new`) so the skill watcher
-reloads, and verify:
+Then, on the Gateway host, enable the hook **while the Gateway is stopped**.
+`openclaw hooks enable` is offline-only: if the Gateway is running it exits with
+"This operation requires exclusive offline state ownership":
 
 ```bash
-openclaw skills list
-openclaw hooks info molt-memory
+# stop the Gateway first (service, or Ctrl+C your foreground "gateway run")
 openclaw hooks enable molt-memory
+openclaw hooks info molt-memory      # should show Ready and Events: agent:bootstrap, command:new, command:reset
+openclaw gateway start               # or: openclaw gateway run
 ```
 
-If you already have a `molt` skill directory and want to replace it, add
-`--force`.
+After a successful start, the Gateway log contains
+`[gateway] startup outcomes: internal-hooks=loaded` and
+`[hooks] loaded 1 internal hook handler`. If you prefer not to use hooks, run
+`molt recall --project <name>` at the start of a session (the SKILL.md tells the
+agent to do this when no automatic recall is present).
+
+> Verified against OpenClaw 2026.12.16: with a handoff in `~/.molt/archive/demo/`
+> and an approved scar, the first message in session `agent:main:demo` caused the
+> hook's `agent:bootstrap` handler to write `~/.molt/recall/demo.boot.md`
+> containing the handoff and `[SCAR-001]`. Default `agent:main:main` sessions use
+> the single-project fallback when only one project has a handoff.
 
 ### Using the skill in chat
 

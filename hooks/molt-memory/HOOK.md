@@ -17,6 +17,10 @@ hooks. On `/new` and `/reset` it posts a one-line note about what was loaded.
 
 - Project resolution: the tail of `context.sessionKey` (`agent:main:gamehub`
   maps to `gamehub`), otherwise the basename of `context.workspaceDir`.
+  Default main sessions (`agent:main:main`) have no project in their key; if
+  exactly one project has a handoff under `~/.molt/archive/`, that handoff is
+  used. With several projects, name the session key with the project tail
+  (for example `agent:main:gamehub`) or run `molt recall --project <name>`.
 - Exact project handoffs are preferred. Global scars apply everywhere; other
   projects' handoffs are never loaded.
 - Nothing is loaded if `~/.molt` has no matching handoff or scar.

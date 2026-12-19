@@ -350,6 +350,58 @@ def _sqlite_ro(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(uri, uri=True, timeout=3.0)
 
 
+def _decompress_event_zstd(blob: Any) -> bytes | None:
+    """Decode OpenClaw's optional zstd-compressed event body.
+
+    Python 3.14+ ships ``compression.zstd``; older interpreters can use the
+    optional ``zstandard`` package. Returns None when no decoder is available.
+    """
+    if blob is None:
+        return None
+    data = bytes(blob)
+    try:
+        from compression import zstd as _zstd  # type: ignore[import-not-found]
+        return _zstd.decompress(data)
+    except ImportError:
+        pass
+    except Exception:
+        return None
+    try:
+        import zstandard  # type: ignore[import-not-found]
+        return zstandard.ZstdDecompressor().decompress(data)
+    except Exception:
+        return None
+
+
+def _sqlite_event_documents(conn: sqlite3.Connection, session_id: str) -> list[tuple[int, Any]]:
+    """Return ordered (seq, raw_json) rows, transparently decoding ``event_zstd``.
+
+    OpenClaw 2026.12.x stores most events in ``event_json`` and may store larger
+    or older ones zstd-compressed in ``event_zstd`` with ``event_json`` NULL.
+    Older tables may not have the extra columns; the query adapts to what exists.
+    """
+    try:
+        cols = {str(r[1]) for r in conn.execute('PRAGMA table_info("transcript_events")').fetchall()}
+    except sqlite3.Error:
+        cols = set()
+    select_parts = ["seq", "event_json"]
+    if "event_zstd" in cols:
+        select_parts.append("event_zstd")
+    else:
+        select_parts.append("NULL AS event_zstd")
+    rows = conn.execute(
+        f"SELECT {', '.join(select_parts)} FROM transcript_events WHERE session_id = ? ORDER BY seq ASC",
+        (session_id,),
+    ).fetchall()
+    out: list[tuple[int, Any]] = []
+    for seq, event_json, event_zstd in rows:
+        raw: Any = event_json
+        if raw is None and event_zstd is not None:
+            raw = _decompress_event_zstd(event_zstd)
+        out.append((int(seq), raw))
+    return out
+
+
 def _sqlite_tables(conn: sqlite3.Connection) -> list[str]:
     try:
         rows = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
@@ -587,16 +639,16 @@ def discover_sessions(
 def load_sqlite_events(sqlite_path: Path, session_id: str) -> tuple[list[Entry], int, int]:
     conn = _sqlite_ro(sqlite_path)
     try:
-        cur = conn.execute(
-            "SELECT seq, event_json FROM transcript_events WHERE session_id = ? ORDER BY seq ASC",
-            (session_id,),
-        )
+        docs = _sqlite_event_documents(conn, session_id)
         events: list[Entry] = []
         malformed = 0
-        rows = cur.fetchall()
-        for fallback_seq, (seq, event_json) in enumerate(rows, start=1):
+        for fallback_seq, (seq, raw_json) in enumerate(docs, start=1):
+            if raw_json is None:
+                # Compressed row with no available zstd decoder, or truly empty row.
+                malformed += 1
+                continue
             try:
-                obj = json.loads(event_json)
+                obj = json.loads(raw_json)
             except (ValueError, TypeError, RecursionError):
                 malformed += 1
                 continue
@@ -609,7 +661,7 @@ def load_sqlite_events(sqlite_path: Path, session_id: str) -> tuple[list[Entry],
             entry = normalise_entry(obj, int(seq if isinstance(seq, int) else fallback_seq))
             if entry is not None:
                 events.append(entry)
-        return events, malformed, len(rows)
+        return events, malformed, len(docs)
     finally:
         conn.close()
 
@@ -636,13 +688,15 @@ def export_session_bytes(ref: SessionRef) -> bytes:
         assert ref.sqlite_path is not None
         conn = _sqlite_ro(ref.sqlite_path)
         try:
-            rows = conn.execute(
-                "SELECT event_json FROM transcript_events WHERE session_id = ? ORDER BY seq ASC",
-                (ref.session_id,),
-            ).fetchall()
+            docs = _sqlite_event_documents(conn, ref.session_id)
         finally:
             conn.close()
-        lines = [str(r[0]).strip() for r in rows if str(r[0]).strip()]
+        lines: list[str] = []
+        for _seq, raw in docs:
+            if isinstance(raw, (bytes, bytearray)):
+                raw = bytes(raw).decode("utf-8", errors="replace")
+            if isinstance(raw, str) and raw.strip():
+                lines.append(raw.strip())
         return ("\n".join(lines) + "\n").encode("utf-8")
     assert ref.path is not None
     return Path(ref.path).read_bytes()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ import _util as u
 from molt.audit import audit_ref, estimate_tokens
 from molt.transcript import (
     discover_sessions,
+    export_session_bytes,
     infer_project,
     load_session,
     parse_jsonl_text,
@@ -92,6 +94,49 @@ class TranscriptTests(unittest.TestCase):
             self.assertEqual(result.user_messages, 1)
             self.assertEqual(result.assistant_messages, 1)
             self.assertEqual(db.read_bytes(), before, "SQLite store must never be modified by Molt")
+
+    def test_sqlite_compressed_event_zstd_is_decoded(self):
+        try:
+            from compression import zstd  # Python 3.14+
+        except ImportError:
+            try:
+                import zstandard  # type: ignore
+                zstd = None
+            except ImportError:
+                self.skipTest("no zstd decoder available on this Python")
+                zstd = None
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "openclaw"
+            db = root / "agents" / "main" / "agent" / "openclaw-agent.sqlite"
+            db.parent.mkdir(parents=True, exist_ok=True)
+            conn = sqlite3.connect(db)
+            conn.execute(
+                "CREATE TABLE transcript_events (session_id TEXT NOT NULL, seq INTEGER NOT NULL, "
+                "event_json TEXT, created_at INTEGER NOT NULL, event_zstd BLOB, PRIMARY KEY (session_id, seq))"
+            )
+            plain = [
+                u.header("sqlite-zstd", ts="2026-12-02T09:00:00Z"),
+                u.user("Plain event survives.", 1),
+            ]
+            for i, rec in enumerate(plain, start=1):
+                conn.execute("INSERT INTO transcript_events VALUES (?,?,?,?,?)",
+                             ("sqlite-zstd", i, json.dumps(rec), 1765000000000 + i, None))
+            compressed_obj = u.assistant("Compressed assistant event survives.", 2)
+            raw = json.dumps(compressed_obj).encode("utf-8")
+            blob = zstd.compress(raw) if zstd is not None else zstandard.ZstdCompressor().compress(raw)
+            conn.execute("INSERT INTO transcript_events VALUES (?,?,?,?,?)",
+                         ("sqlite-zstd", 3, None, 1765000000003, blob))
+            conn.commit()
+            conn.close()
+            ref = discover_sessions(root)[0]
+            data = load_session(ref)
+            self.assertEqual(data.malformed_lines, 0)
+            self.assertEqual([e.kind for e in data.events], ["user_message", "assistant_message"])
+            self.assertIn("Compressed assistant event survives", data.events[1].text)
+            exported = export_session_bytes(ref).decode("utf-8")
+            self.assertIn("Compressed assistant event survives", exported)
 
     def test_infer_project_rules(self):
         from molt.transcript import SessionRef

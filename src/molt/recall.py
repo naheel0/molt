@@ -231,6 +231,7 @@ def build_recall_context(
             embedded = "\n".join(
                 ("### " + line[3:]) if line.startswith("## ") else line
                 for line in chosen["text"].splitlines()
+                if line.strip() != "# Project Handoff"
             )
             parts.append(embedded.strip())
             parts.append("")

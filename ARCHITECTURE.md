@@ -79,10 +79,14 @@ counted (`malformed_lines`) and skipped without crashing.
 
 **SQLite** (current OpenClaw store): `agents/<agentId>/agent/openclaw-agent.sqlite`
 with table `transcript_events(session_id, seq, event_json, created_at)`. Molt
-opens it with `file:...?mode=ro` and reads rows ordered by `seq`. The `session`
-header row is skipped. Session display hints are read best-effort from tables
-having a JSON `entry_json`/`value_json`-like column. The database is never
-modified (covered by a test).
+opens it with `file:...?mode=ro` and reads rows ordered by `seq`. OpenClaw
+2026.12.x may store some rows with `event_json` NULL and a zstd-compressed
+`event_zstd` blob instead; Molt decodes those with Python 3.14's stdlib
+`compression.zstd` (or the optional `zstandard` package on older Pythons) and
+falls back to skipping them if no decoder exists. The `session` header row is
+skipped. Session display hints are read best-effort from tables having a JSON
+`entry_json`/`value_json`-like column (for example `session_nodes`). The
+database is never modified (covered by a test).
 
 **Token estimate**: `ceil(chars / 4)` where `chars` is the length of
 user/assistant/tool content only (`custom_message` included; metadata, IDs,
