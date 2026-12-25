@@ -54,22 +54,56 @@ function projectFromContext(ctx) {
   return null;
 }
 
-function activeScars(project) {
+function loadScars() {
   try {
     const ledger = JSON.parse(
       fs.readFileSync(path.join(MOLT_HOME, "scars", "ledger.json"), "utf8")
     );
-    const scars = Array.isArray(ledger && ledger.scars) ? ledger.scars : [];
-    const projectScope = project ? `project:${project}` : null;
-    return scars.filter(
-      (s) =>
-        s &&
-        s.status === "active" &&
-        (s.scope === "global" || (projectScope && s.scope === projectScope))
-    );
+    return Array.isArray(ledger && ledger.scars) ? ledger.scars : [];
   } catch {
     return [];
   }
+}
+
+function appliesToProject(scar, project) {
+  const projectScope = project ? `project:${project}` : null;
+  return scar.scope === "global" || (projectScope && scar.scope === projectScope);
+}
+
+function scarState(project) {
+  const scars = loadScars().filter((s) => s && appliesToProject(s, project));
+  const activeAll = scars.filter((s) => s.status === "active");
+  const activeIds = new Set(activeAll.map((s) => s.id));
+  const shadowed = new Map();
+  for (const s of activeAll) {
+    if (s.supersedes && s.supersedes !== s.id && activeIds.has(s.supersedes)) {
+      shadowed.set(s.supersedes, s);
+    }
+  }
+  const active = activeAll.filter((s) => !shadowed.has(s.id));
+  const superseded = [];
+  for (const s of scars) {
+    if (s.status === "superseded" && s.superseded_by) {
+      superseded.push({ scar: s, by: s.superseded_by, at: s.superseded_at, scopeOnly: false });
+    }
+  }
+  for (const [oldId, by] of shadowed.entries()) {
+    const old = scars.find((s) => s.id === oldId);
+    if (old) {
+      superseded.push({ scar: old, by: by.id, at: by.supersedes_at, scopeOnly: true });
+    }
+  }
+  superseded.sort((a, b) => String(a.scar.id).localeCompare(String(b.scar.id)));
+  return { active, superseded };
+}
+
+function supersededLine(item) {
+  const s = item.scar;
+  const when = item.at ? String(item.at).slice(0, 10) : "unknown date";
+  if (item.scopeOnly) {
+    return `- [${s.id}] ${s.rule} -> overridden here by ${item.by} on ${when} (still active outside this project)`;
+  }
+  return `- [${s.id}] ${s.rule} -> superseded by ${item.by} on ${when}`;
 }
 
 function buildRecall(project) {
@@ -83,8 +117,8 @@ function buildRecall(project) {
   } catch {
     handoff = "";
   }
-  const scars = activeScars(project);
-  if (!handoff && scars.length === 0) return "";
+  const { active: scars, superseded } = scarState(project);
+  if (!handoff && scars.length === 0 && superseded.length === 0) return "";
   const parts = [
     "# MOLT RECALL (auto-loaded by the molt-memory hook)",
     "",
@@ -104,6 +138,14 @@ function buildRecall(project) {
     }
   } else {
     parts.push("- No active scars for this project.");
+  }
+  parts.push("");
+  if (superseded.length) {
+    parts.push("## Superseded Scars (history, do not follow)", "");
+    for (const item of superseded) {
+      parts.push(supersededLine(item));
+    }
+    parts.push("");
   }
   let text = parts.join("\n").trim() + "\n";
   if (text.length > MAX_CHARS) {

@@ -121,7 +121,9 @@ State machine (stored in `scars/ledger.json`, every transition appended to
 
 ```
 detected -> candidate --approve--> active --deactivate--> deactivated --activate--> active
-                  \--reject--> rejected
+                  |  \--reject--> rejected
+                  |  \--approve --supersedes OLD--> active (OLD -> superseded)
+                  \--approve blocked on same-category active conflict until resolved
 manual add ------------------------> active
 ```
 
@@ -137,7 +139,20 @@ manual add ------------------------> active
   that project and are never loaded into another project's recall.
 - **Duplicates** (normalised equality or token Jaccard >= 0.85) return the
   existing scar and never overwrite it. Rejected rules may be proposed again as
-  new candidates.
+  new candidates; the new candidate records `previously_rejected_as` (id, date,
+  reason) and history keeps the earlier rejection event.
+- **Conflicts**: `approve` blocks when an active scar shares the candidate's
+  category and an overlapping scope (same scope, or either side is global). The
+  error lists both rules and the choices: `--supersedes OLD` (OLD becomes
+  `superseded` with `superseded_by`/`superseded_at`), `--supersedes OLD
+  --scope-only` (a `project:<name>` rule overrides a global rule only there;
+  OLD stays active elsewhere), or `--keep-both`.
+- **Superseded in recall**: `superseded` and project-overridden scars are not
+  active rules; recall and the hook list them in a demoted
+  `## Superseded Scars (history, do not follow)` block with a `-> superseded by`
+  / `-> overridden here by` marker instead of dropping them silently.
+- **Reject reason**: `reject <id> --reason "..."` stores `rejected_reason` and
+  `rejected_at` on the scar and the reason in `scars/history.jsonl`.
 - **No silent activation**: `add_candidates` always writes `status: candidate`.
 
 ## Archive guarantees

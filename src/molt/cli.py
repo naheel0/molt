@@ -85,7 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_scars = sub.add_parser("scars", parents=[common], help="Inspect and manage the scar ledger")
     scars_sub = p_scars.add_subparsers(dest="scars_command", metavar="<action>")
     p_slist = scars_sub.add_parser("list", parents=[common], help="List scars")
-    p_slist.add_argument("--status", choices=["active", "candidate", "deactivated", "rejected"], help="Filter by status")
+    p_slist.add_argument("--status", choices=["active", "candidate", "deactivated", "rejected", "superseded"], help="Filter by status")
     p_slist.add_argument("--json", action="store_true")
     p_sadd = scars_sub.add_parser("add", parents=[common], help="Add a rule manually")
     p_sadd.add_argument("rule", help="Rule text, e.g. 'Never force-push to main.'")
@@ -106,8 +106,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_sshow.add_argument("--json", action="store_true")
     p_sapprove = scars_sub.add_parser("approve", parents=[common], help="Approve a candidate rule")
     p_sapprove.add_argument("scar_id")
+    p_sapprove.add_argument("--supersedes", metavar="ID", help="Approve and supersede this active scar")
+    p_sapprove.add_argument("--scope-only", action="store_true",
+                            help="With --supersedes: project-scoped rule overrides a global one only in its project")
+    p_sapprove.add_argument("--keep-both", action="store_true",
+                            help="Approve alongside same-category active scars")
     p_sreject = scars_sub.add_parser("reject", parents=[common], help="Reject a candidate rule")
     p_sreject.add_argument("scar_id")
+    p_sreject.add_argument("--reason", help="Why this candidate is rejected (stored on the scar)")
     p_sdeact = scars_sub.add_parser("deactivate", parents=[common], help="Deactivate an active rule")
     p_sdeact.add_argument("scar_id")
     p_sact = scars_sub.add_parser("activate", parents=[common], help="Reactivate a deactivated rule")
@@ -246,6 +252,7 @@ def cmd_molt(args: argparse.Namespace) -> int:
             "candidates_detected": res["candidates_detected"],
             "candidates_new": res["candidates_new"],
             "pending_candidates": res["pending_candidates"],
+            "previously_rejected": res.get("previously_rejected", []),
         })
         return 0
     _out("MOLT COMPLETE")
@@ -258,6 +265,10 @@ def cmd_molt(args: argparse.Namespace) -> int:
     _out(f"Estimated tokens: transcript {audit.estimated_tokens:,} -> handoff {res['handoff']['handoff_estimated_tokens']:,}")
     _out(f"Corrections detected: {res['candidates_detected']} "
          f"({res['candidates_new']} new candidate(s), {res['pending_candidates']} pending review)")
+    for item in res.get("previously_rejected", []):
+        when = str(item.get("previously_rejected_at") or "")[:10]
+        reason = f" - {item['previously_rejected_reason']}" if item.get("previously_rejected_reason") else ""
+        _out(f"  Note: {item['id']} matches previously rejected {item['previously_rejected_as']} on {when}{reason}")
     if res["pending_candidates"]:
         _out("")
         _out("Next step: run `molt scars review` to approve or reject the detected rules.")
@@ -341,6 +352,10 @@ def cmd_scars(args: argparse.Namespace) -> int:
         elif created:
             _out(f"Added {scar['id']}: {scar['rule']}")
             _out(f"Scope: {scar['scope']} | Category: {scar['category']} | Status: {scar['status']}")
+            if scar.get("previously_rejected_as"):
+                when = str(scar.get("previously_rejected_at") or "")[:10]
+                reason = f" - {scar['previously_rejected_reason']}" if scar.get("previously_rejected_reason") else ""
+                _out(f"Note: matches previously rejected {scar['previously_rejected_as']} on {when}{reason}")
         else:
             _out(f"Duplicate of existing {scar['id']} ({scar['status']}); nothing changed.")
             _out(f"  {scar['rule']}")
@@ -368,7 +383,7 @@ def cmd_scars(args: argparse.Namespace) -> int:
             _out(format_scar(scar))
             _out("-" * 60)
         if sys.stdin.isatty() and not changed:
-            _out("Type 'a <id>' to approve, 'r <id>' to reject, or press Enter to finish.")
+            _out("Type 'a <id>' to approve, 'r <id> [reason]' to reject, or press Enter to finish.")
             while True:
                 try:
                     line = input("> ").strip()
@@ -376,18 +391,22 @@ def cmd_scars(args: argparse.Namespace) -> int:
                     break
                 if not line:
                     break
-                parts = line.split()
-                if len(parts) != 2 or parts[0].lower() not in ("a", "r"):
-                    _out("Use: a SCAR-001  |  r SCAR-001  |  Enter to finish")
+                parts = line.split(None, 2)
+                if len(parts) < 2 or parts[0].lower() not in ("a", "r"):
+                    _out("Use: a SCAR-001  |  r SCAR-001 reason  |  Enter to finish")
                     continue
                 try:
-                    scar = ledger.approve(parts[1]) if parts[0].lower() == "a" else ledger.reject(parts[1])
+                    if parts[0].lower() == "a":
+                        scar = ledger.approve(parts[1])
+                    else:
+                        reason = parts[2] if len(parts) > 2 else None
+                        scar = ledger.reject(parts[1], reason=reason)
                     _out(f"{scar['id']} -> {scar['status']}")
                 except (KeyError, ValueError) as exc:
                     _out(str(exc))
         else:
-            _out("Approve with: molt scars approve <id>")
-            _out("Reject with:  molt scars reject <id>")
+            _out("Approve with: molt scars approve <id> [--supersedes ID [--scope-only] | --keep-both]")
+            _out("Reject with:  molt scars reject <id> [--reason \"...\"]")
         return 0
     if action == "show":
         scar = ledger.get(args.scar_id)
@@ -399,12 +418,22 @@ def cmd_scars(args: argparse.Namespace) -> int:
             _out(format_scar(scar))
         return 0
     if action == "approve":
-        scar = ledger.approve(args.scar_id)
+        scar = ledger.approve(
+            args.scar_id,
+            supersedes=args.supersedes,
+            scope_only=args.scope_only,
+            keep_both=args.keep_both,
+        )
         _out(f"{scar['id']} -> active: {scar['rule']}")
+        if scar.get("supersedes"):
+            extra = f" in {scar.get('scope')} only (old rule stays active elsewhere)" if scar.get("supersedes_scope_only") else " everywhere"
+            _out(f"  Supersedes {scar['supersedes']}{extra}")
         return 0
     if action == "reject":
-        scar = ledger.reject(args.scar_id)
+        scar = ledger.reject(args.scar_id, reason=args.reason)
         _out(f"{scar['id']} -> rejected: {scar['rule']}")
+        if scar.get("rejected_reason"):
+            _out(f"  Reason: {scar['rejected_reason']}")
         return 0
     if action == "deactivate":
         scar = ledger.deactivate(args.scar_id)
@@ -491,7 +520,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     _out(f"Projects with handoffs: {', '.join(status['projects_with_handoffs']) or 'none'}")
     sc = status["scars"]
     _out(f"Scars: {sc['total']} total | {sc['active']} active | {sc['candidate']} pending review | "
-         f"{sc['deactivated']} deactivated | {sc['rejected']} rejected")
+         f"{sc['deactivated']} deactivated | {sc['rejected']} rejected | {sc.get('superseded', 0)} superseded")
     llm = status["llm"]
     _out(f"LLM: {'enabled' if llm['enabled'] else 'disabled'} ({llm.get('provider')}, {llm.get('model') or 'no model'})")
     if sc["candidate"]:

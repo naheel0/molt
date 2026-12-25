@@ -39,7 +39,13 @@ relay the output faithfully. Do not invent sessions, rules, or memory content.
   Lists the scar ledger. Use `scars review` to approve or reject candidates,
   `scars update <id> --rule/--scope/--category/--kind` to fix a detected rule
   before approving it, `scars show <id>`, `scars add "<rule>"`,
-  `scars deactivate <id>`, `scars violations`.
+  `scars deactivate <id>`, `scars violations`. Approving blocks when an active
+  rule in the same category overlaps; resolve with
+  `scars approve <id> --supersedes <old>` (add `--scope-only` when a
+  project-scoped rule overrides a global rule only in that project) or
+  `--keep-both`. `scars reject <id> --reason "..."` stores why, and a
+  re-detected rule shows the earlier rejection. Recall lists superseded rules
+  in a demoted "Superseded Scars (history, do not follow)" section.
 - `/molt status` → `python "{baseDir}/scripts/molt.py" status`
   Shows discovered sessions, archives, handoff projects, and scar counts.
 

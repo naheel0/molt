@@ -133,7 +133,8 @@ molt archive restore <archive-id> [--to PATH] [--force]
 molt scars [list] [--status STATUS] [--json]
 molt scars add "<rule>" [--scope global|project:<name>] [--category C] [--project P]
 molt scars review [--approve ID]... [--reject ID]...
-molt scars approve <id> | reject <id> | deactivate <id> | activate <id>
+molt scars approve <id> [--supersedes OLD [--scope-only] | --keep-both]
+molt scars reject <id> [--reason "..."] | deactivate <id> | activate <id>
 molt scars update <id> [--rule TEXT] [--scope global|project:<name>] [--category C] [--kind K] [--json]
 molt scars show <id> [--json]
 molt scars violations [--json]

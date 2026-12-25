@@ -228,6 +228,72 @@ def find_duplicate(scars: Iterable[dict[str, Any]], rule: str, threshold: float 
     return None
 
 
+def find_rejected_match(scars: Iterable[dict[str, Any]], rule: str, threshold: float = 0.85) -> dict[str, Any] | None:
+    """Find an earlier rejected scar with the same or near-identical rule text."""
+    target_norm = normalise_rule(rule)
+    for scar in scars:
+        if scar.get("status") != "rejected":
+            continue
+        if normalise_rule(scar.get("rule", "")) == target_norm:
+            return scar
+        if similarity(scar.get("rule", ""), rule) >= threshold:
+            return scar
+    return None
+
+
+def scopes_overlap(a: str | None, b: str | None) -> bool:
+    a, b = a or "global", b or "global"
+    return a == b or a == "global" or b == "global"
+
+
+def conflicting_scars(scars: Iterable[dict[str, Any]], candidate: dict[str, Any]) -> list[dict[str, Any]]:
+    """Active scars in the same category whose scope overlaps the candidate's."""
+    out = [
+        s for s in scars
+        if s.get("id") != candidate.get("id")
+        and s.get("status") == "active"
+        and s.get("category") == candidate.get("category")
+        and scopes_overlap(s.get("scope"), candidate.get("scope"))
+    ]
+    out.sort(key=lambda s: str(s.get("id", "")))
+    return out
+
+
+class ScarConflictError(ValueError):
+    """Raised when approving a candidate that overlaps an active rule in its category."""
+
+    def __init__(self, scar: dict[str, Any], conflicts: list[dict[str, Any]]):
+        self.scar = scar
+        self.conflicts = conflicts
+        super().__init__(self._message(scar, conflicts))
+
+    @staticmethod
+    def _message(scar: dict[str, Any], conflicts: list[dict[str, Any]]) -> str:
+        lines = [
+            f"{scar['id']} conflicts with active scar(s) in the same category ({scar.get('category')}):"
+        ]
+        for s in conflicts + [scar]:
+            lines.append(f"  {s['id']:<9} {str(s.get('scope', 'global')):<18} {s.get('rule', '')}")
+        lines.append("Nothing changed. Choose:")
+        first = conflicts[0]["id"]
+        lines.append(f"  molt scars approve {scar['id']} --supersedes {first}               deactivate old everywhere")
+        lines.append(f"  molt scars approve {scar['id']} --supersedes {first} --scope-only  old stays active outside its project")
+        lines.append(f"  molt scars approve {scar['id']} --keep-both")
+        return "\n".join(lines)
+
+
+def _shadow_map(active_scars: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Map superseded scar id -> the applicable active scar that supersedes it."""
+    active = [s for s in active_scars if s.get("status") == "active"]
+    ids = {s.get("id") for s in active}
+    out: dict[str, dict[str, Any]] = {}
+    for scar in active:
+        target = scar.get("supersedes")
+        if target and target in ids and target != scar.get("id"):
+            out[str(target)] = scar
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Ledger
 # ---------------------------------------------------------------------------
@@ -292,6 +358,7 @@ class Ledger:
             if dup is not None:
                 self._history("duplicate_ignored", dup["id"], rule, existing_rule=dup["rule"])
                 return dup, False
+            previous_rejected = find_rejected_match(ledger["scars"], rule)
             scar_id = f"SCAR-{int(ledger['next_id']):03d}"
             ledger["next_id"] = int(ledger["next_id"]) + 1
             scar = {
@@ -309,10 +376,19 @@ class Ledger:
                 "violations": 0,
                 "last_violation_date": None,
             }
+            if previous_rejected is not None:
+                # Keep the reason it was rejected earlier visible on the fresh candidate.
+                scar["previously_rejected_as"] = previous_rejected.get("id")
+                scar["previously_rejected_at"] = (previous_rejected.get("rejected_at")
+                                                  or previous_rejected.get("created_at"))
+                if previous_rejected.get("rejected_reason"):
+                    scar["previously_rejected_reason"] = previous_rejected["rejected_reason"]
             ledger["scars"].append(scar)
             self._save(ledger)
-            self._history("created" if status == "active" else "candidate_detected", scar_id, rule,
-                          status=status, scope=scar["scope"])
+            extra: dict[str, Any] = {"status": status, "scope": scar["scope"]}
+            if previous_rejected is not None:
+                extra["previously_rejected_as"] = previous_rejected.get("id")
+            self._history("created" if status == "active" else "candidate_detected", scar_id, rule, **extra)
             return scar, True
 
     def add_candidates(self, candidates: Iterable[dict[str, Any]]) -> list[tuple[dict[str, Any], bool]]:
@@ -353,11 +429,94 @@ class Ledger:
             self._history(event, scar_id, detail, previous_status=old, status=new_status)
             return scar
 
-    def approve(self, scar_id: str) -> dict[str, Any]:
-        return self._transition(scar_id, {"candidate"}, "active", "approved")
+    def approve(
+        self,
+        scar_id: str,
+        *,
+        supersedes: str | None = None,
+        scope_only: bool = False,
+        keep_both: bool = False,
+    ) -> dict[str, Any]:
+        """Approve a candidate. Blocks on same-category active conflicts unless resolved.
 
-    def reject(self, scar_id: str) -> dict[str, Any]:
-        return self._transition(scar_id, {"candidate"}, "rejected", "rejected")
+        - keep_both: approve alongside the conflicting rules.
+        - supersedes ID: approve and deactivate the old rule everywhere.
+        - supersedes ID + scope_only: approve a project-scoped rule that overrides a
+          global rule only inside that project; the old rule stays active elsewhere.
+        """
+        with file_lock(self.paths.lock_file):
+            ledger = self.load()
+            scar = _find(ledger["scars"], scar_id)
+            if scar is None:
+                raise KeyError(f"Unknown scar id: {scar_id}")
+            if scar["status"] != "candidate":
+                raise ValueError(f"{scar_id} is '{scar['status']}', cannot approve from that state.")
+            if supersedes and keep_both:
+                raise ValueError("Choose either --supersedes or --keep-both, not both.")
+            conflicts = conflicting_scars(ledger["scars"], scar)
+            if conflicts and not (supersedes or keep_both):
+                raise ScarConflictError(scar, conflicts)
+            target = None
+            if supersedes:
+                target = _find(ledger["scars"], supersedes)
+                if target is None:
+                    raise KeyError(f"Unknown scar id: {supersedes}")
+                if target["id"] == scar["id"]:
+                    raise ValueError("A scar cannot supersede itself.")
+                if target.get("status") != "active":
+                    raise ValueError(
+                        f"{target['id']} is '{target.get('status')}', cannot supersede a scar that is not active."
+                    )
+                if scope_only and (
+                    target.get("scope") != "global" or not str(scar.get("scope", "")).startswith("project:")
+                ):
+                    raise ValueError("--scope-only requires a project-scoped rule superseding a global one.")
+            now = utc_now_iso()
+            detail = ""
+            scar["status"] = "active"
+            if target is not None:
+                scar["supersedes"] = target["id"]
+                scar["supersedes_at"] = now
+                scar["supersedes_scope_only"] = bool(scope_only)
+                if scope_only:
+                    detail = f"supersedes {target['id']} in {scar.get('scope')} only"
+                    self._history(
+                        "overridden", target["id"],
+                        f"overridden by {scar['id']} in {scar.get('scope')}; remains active elsewhere",
+                        by=scar["id"], scope=scar.get("scope"),
+                    )
+                else:
+                    target["status"] = "superseded"
+                    target["superseded_by"] = scar["id"]
+                    target["superseded_at"] = now
+                    detail = f"supersedes {target['id']}"
+                    self._history(
+                        "superseded", target["id"], f"superseded by {scar['id']}",
+                        previous_status="active", status="superseded", superseded_by=scar["id"],
+                    )
+            elif conflicts and keep_both:
+                detail = "conflicts kept: " + ", ".join(c["id"] for c in conflicts)
+            self._save(ledger)
+            self._history("approved", scar["id"], detail, previous_status="candidate", status="active")
+            return scar
+
+    def reject(self, scar_id: str, reason: str | None = None) -> dict[str, Any]:
+        reason_text = (reason or "").strip()[:300]
+        with file_lock(self.paths.lock_file):
+            ledger = self.load()
+            scar = _find(ledger["scars"], scar_id)
+            if scar is None:
+                raise KeyError(f"Unknown scar id: {scar_id}")
+            if scar["status"] != "candidate":
+                raise ValueError(f"{scar_id} is '{scar['status']}', cannot reject from that state.")
+            old = scar["status"]
+            scar["status"] = "rejected"
+            scar["rejected_at"] = utc_now_iso()
+            if reason_text:
+                scar["rejected_reason"] = reason_text
+            self._save(ledger)
+            self._history("rejected", scar["id"], reason_text, previous_status=old, status="rejected")
+            return scar
 
     def deactivate(self, scar_id: str) -> dict[str, Any]:
         return self._transition(scar_id, {"active"}, "deactivated", "deactivated")
@@ -471,12 +630,18 @@ def active_scars_for_project(
     project: str | None,
     query: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Return active scars applicable to a project, best match first."""
+    """Return active scars applicable to a project, best match first.
+
+    A project-scoped rule that supersedes a global rule shadows it inside that
+    project only; the global rule stays active for other projects.
+    """
     proj_scope = f"project:{project}" if project else None
     applicable = [
         s for s in scars
         if s.get("status") == "active" and (s.get("scope") == "global" or (proj_scope and s.get("scope") == proj_scope))
     ]
+    shadowed = _shadow_map(applicable)
+    applicable = [s for s in applicable if s.get("id") not in shadowed]
     if not query:
         # Project-specific rules first, then global rules.
         return sorted(applicable, key=lambda s: (0 if s.get("scope") == proj_scope else 1, s.get("id", "")))
@@ -492,6 +657,45 @@ def active_scars_for_project(
     return [s for score, s in scored if score > 0] or sorted(
         applicable, key=lambda s: (0 if s.get("scope") == proj_scope else 1, s.get("id", ""))
     )
+
+
+def superseded_scars_for_project(
+    scars: Iterable[dict[str, Any]],
+    project: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return superseded or project-overridden scars to show demoted in recall.
+
+    Each item is {"scar": dict, "by": scar_id, "at": iso_or_none, "scope_only": bool}.
+    """
+    proj_scope = f"project:{project}" if project else None
+    scars = list(scars)
+    applicable = [
+        s for s in scars
+        if s.get("scope") == "global" or (proj_scope and s.get("scope") == proj_scope)
+    ]
+    out: list[dict[str, Any]] = []
+    for scar in applicable:
+        if scar.get("status") == "superseded" and scar.get("superseded_by"):
+            out.append({
+                "scar": scar, "by": scar.get("superseded_by"),
+                "at": scar.get("superseded_at"), "scope_only": False,
+            })
+    shadowed = _shadow_map([s for s in applicable if s.get("status") == "active"])
+    for old_id, new in shadowed.items():
+        old = _find(scars, old_id)
+        if old is not None:
+            out.append({"scar": old, "by": new.get("id"), "at": new.get("supersedes_at"), "scope_only": True})
+    out.sort(key=lambda item: str(item["scar"].get("id", "")))
+    return out
+
+
+def format_superseded_line(item: dict[str, Any]) -> str:
+    scar = item["scar"]
+    when = str(item.get("at") or "")[:10] or "unknown date"
+    if item.get("scope_only"):
+        return (f"- [{scar.get('id')}] {scar.get('rule')} -> overridden here by {item.get('by')} "
+                f"on {when} (still active outside this project)")
+    return f"- [{scar.get('id')}] {scar.get('rule')} -> superseded by {item.get('by')} on {when}"
 
 
 def format_scar(scar: dict[str, Any]) -> str:
@@ -525,6 +729,21 @@ def format_scar(scar: dict[str, Any]) -> str:
     ]
     if scar.get("last_violation_date"):
         lines.extend(["", "Last violation:", str(scar["last_violation_date"])])
+    if scar.get("supersedes"):
+        extra = " (this project only; old rule stays active elsewhere)" if scar.get("supersedes_scope_only") else ""
+        lines.extend(["", "Supersedes:", f"{scar['supersedes']}{extra}"])
+    if scar.get("superseded_by"):
+        when = f" on {str(scar.get('superseded_at'))[:10]}" if scar.get("superseded_at") else ""
+        lines.extend(["", "Superseded by:", f"{scar['superseded_by']}{when}"])
+    if scar.get("rejected_at") or scar.get("rejected_reason"):
+        when = str(scar.get("rejected_at") or "")[:10]
+        reason = f" - {scar['rejected_reason']}" if scar.get("rejected_reason") else ""
+        lines.extend(["", "Rejection:", f"{when}{reason}"])
+    if scar.get("previously_rejected_as"):
+        note = f"{scar['previously_rejected_as']} on {str(scar.get('previously_rejected_at') or '')[:10]}"
+        if scar.get("previously_rejected_reason"):
+            note += f" ({scar['previously_rejected_reason']})"
+        lines.extend(["", "Previously rejected:", note])
     return "\n".join(lines)
 
 

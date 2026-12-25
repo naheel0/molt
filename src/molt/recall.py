@@ -12,7 +12,12 @@ from typing import Any
 
 from .archive import list_archives, load_project_metadata
 from .config import Paths, slugify
-from .scars import Ledger, active_scars_for_project
+from .scars import (
+    Ledger,
+    active_scars_for_project,
+    format_superseded_line,
+    superseded_scars_for_project,
+)
 from .storage import atomic_write_text, safe_join, utc_now_iso
 from .transcript import normalise_entry
 
@@ -175,6 +180,7 @@ def build_recall_context(
                 "found": False,
                 "reason": f"No handoff found for project '{proj}'. Run: molt molt --project {proj}",
                 "scars": [],
+                "superseded": [],
                 "transcript_matches": [],
                 "truncated": False,
             }
@@ -239,6 +245,12 @@ def build_recall_context(
     parts.append("")
     parts.append(_scars_heading(scars) if scars else "- No active scars for this project.")
     parts.append("")
+    superseded = superseded_scars_for_project(scars_ledger, project_name)
+    if superseded:
+        parts.append("## Superseded Scars (history, do not follow)")
+        parts.append("")
+        parts.append("\n".join(format_superseded_line(item) for item in superseded))
+        parts.append("")
     if transcript_matches:
         parts.append("## Transcript Matches")
         parts.append("")
@@ -264,6 +276,7 @@ def build_recall_context(
         "handoff_path": str(chosen["path"]) if chosen else None,
         "handoff_updated_at": chosen.get("updated_at") if chosen else None,
         "scars": scars,
+        "superseded": superseded,
         "transcript_matches": transcript_matches,
         "truncated": truncated,
     }
@@ -297,11 +310,11 @@ def search_memory(paths: Paths, query: str, project: str | None = None, limit: i
                     "snippet": re.sub(r"\s+", " ", body)[:300],
                 })
     scars = Ledger(paths).load()["scars"]
-    for scar in scars:
-        if scar.get("status") != "active":
-            continue
-        if project and scar.get("scope") not in ("global", f"project:{slugify(project)}"):
-            continue
+    if project:
+        candidates = active_scars_for_project(scars, slugify(project))
+    else:
+        candidates = [s for s in scars if s.get("status") == "active"]
+    for scar in candidates:
         score = overlap_score(q_tokens, f"{scar.get('rule', '')} {scar.get('original_correction', '')} {scar.get('category', '')}")
         if score > 0:
             hits.append({

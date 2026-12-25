@@ -150,6 +150,46 @@ class CliTests(unittest.TestCase):
         again = self.run_cli("install-skill", expect=1, openclaw_dir=oc)
         self.assertIn("already exists", again.stderr)
 
+    def test_06_scar_conflicts_supersede_and_reason(self):
+        from molt.config import Paths
+        from molt.scars import Ledger
+
+        ledger = Ledger(Paths(self.home))
+        old = next(s for s in ledger.list("active") if "SQL Server" in s["rule"])
+        cand, created = ledger.add(
+            "Use SQL Server for the gamehub reporting table.",
+            scope="project:gamehub", category="database", status="candidate",
+        )
+        self.assertTrue(created)
+        blocked = self.run_cli("scars", "approve", cand["id"], expect=1)
+        self.assertIn("conflicts with active scar", blocked.stderr)
+        self.assertIn("--supersedes " + old["id"], blocked.stderr)
+        self.assertIn("--keep-both", blocked.stderr)
+        self.assertEqual(ledger.get(cand["id"])["status"], "candidate")
+
+        out = self.run_cli("scars", "approve", cand["id"], "--supersedes", old["id"], "--scope-only").stdout
+        self.assertIn("-> active", out)
+        self.assertIn("only", out)
+        recall = self.run_cli("recall", "--project", "gamehub").stdout
+        self.assertIn("Superseded Scars (history, do not follow)", recall)
+        self.assertIn(old["id"], recall)
+        self.assertIn("overridden here by " + cand["id"], recall)
+        inv = self.run_cli("recall", "--project", "invoicely").stdout
+        self.assertNotIn("Superseded Scars", inv)
+        listing = json.loads(self.run_cli("scars", "list", "--status", "active", "--json").stdout)
+        self.assertIn(old["id"], [s["id"] for s in listing], "scope-only keeps the global rule active")
+
+        existing = next(s for s in ledger.list("candidate") if "original files" in s["rule"])
+        rejected = self.run_cli("scars", "reject", existing["id"], "--reason", "Old import artifacts are needed.").stdout
+        self.assertIn("Reason: Old import artifacts are needed.", rejected)
+        redetected = self.run_cli("molt", "--project", "gamehub").stdout
+        self.assertIn("matches previously rejected " + existing["id"], redetected)
+        again = next(
+            s for s in ledger.list("candidate")
+            if s["rule"] == existing["rule"] and s.get("previously_rejected_as") == existing["id"]
+        )
+        self.assertEqual(again["previously_rejected_reason"], "Old import artifacts are needed.")
+
 
 if __name__ == "__main__":
     unittest.main()

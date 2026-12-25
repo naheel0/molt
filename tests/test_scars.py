@@ -12,11 +12,13 @@ import _util as u
 from molt.config import Paths
 from molt.scars import (
     Ledger,
+    ScarConflictError,
     active_scars_for_project,
     classify_kind,
     detect_corrections,
     find_duplicate,
     format_scar,
+    superseded_scars_for_project,
     to_rule,
 )
 from molt.transcript import normalise_entry
@@ -207,6 +209,90 @@ class LedgerTests(unittest.TestCase):
     def test_temporary_instructions_cannot_be_forced_as_scars(self):
         with self.assertRaises(ValueError):
             self.ledger.add("Don't use port 3000.", kind="temporary_instruction")
+
+    def test_approve_blocks_on_category_conflict_and_keeps_both(self):
+        old, _ = self.ledger.add("Don't use SQL Server. I want PostgreSQL support too.", scope="global", status="active")
+        cand, _ = self.ledger.add("Use SQL Server for the gamehub reporting table.", scope="project:gamehub", status="candidate")
+        with self.assertRaises(ScarConflictError) as ctx:
+            self.ledger.approve(cand["id"])
+        self.assertEqual([c["id"] for c in ctx.exception.conflicts], [old["id"]])
+        self.assertIn("--supersedes", str(ctx.exception))
+        self.assertIn("--keep-both", str(ctx.exception))
+        self.assertEqual(self.ledger.get(cand["id"])["status"], "candidate")
+        approved = self.ledger.approve(cand["id"], keep_both=True)
+        self.assertEqual(approved["status"], "active")
+        self.assertEqual(self.ledger.get(old["id"])["status"], "active")
+        # A different category does not conflict.
+        other, _ = self.ledger.add("Always use Markdown for the report.", scope="project:gamehub", status="candidate")
+        self.assertEqual(self.ledger.approve(other["id"])["status"], "active")
+
+    def test_approve_supersedes_deactivates_old_everywhere(self):
+        old, _ = self.ledger.add("Don't use SQL Server. Use PostgreSQL instead.", scope="global", status="active")
+        cand, _ = self.ledger.add("Use SQL Server for the reporting table.", scope="global", status="candidate")
+        approved = self.ledger.approve(cand["id"], supersedes=old["id"])
+        self.assertEqual(approved["status"], "active")
+        self.assertEqual(approved["supersedes"], old["id"])
+        self.assertFalse(approved["supersedes_scope_only"])
+        old_after = self.ledger.get(old["id"])
+        self.assertEqual(old_after["status"], "superseded")
+        self.assertEqual(old_after["superseded_by"], cand["id"])
+        self.assertTrue(old_after["superseded_at"])
+        scars = self.ledger.load()["scars"]
+        self.assertEqual([s["id"] for s in active_scars_for_project(scars, "gamehub")], [cand["id"]])
+        items = superseded_scars_for_project(scars, "gamehub")
+        self.assertEqual([(x["scar"]["id"], x["by"], x["scope_only"]) for x in items],
+                         [(old["id"], cand["id"], False)])
+        history = [json.loads(line) for line in self.paths.scar_history_file.read_text(encoding="utf-8").splitlines()]
+        events = [(h["event"], h["scar_id"]) for h in history]
+        self.assertIn(("superseded", old["id"]), events)
+        self.assertIn(("approved", cand["id"]), events)
+
+    def test_scope_only_supersede_shadows_old_only_in_that_project(self):
+        old, _ = self.ledger.add("Don't use SQL Server. Use PostgreSQL instead.", scope="global", status="active")
+        cand, _ = self.ledger.add("Use SQL Server for the gamehub reporting table.", scope="project:gamehub", status="candidate")
+        approved = self.ledger.approve(cand["id"], supersedes=old["id"], scope_only=True)
+        self.assertTrue(approved["supersedes_scope_only"])
+        self.assertEqual(self.ledger.get(old["id"])["status"], "active")
+        scars = self.ledger.load()["scars"]
+        self.assertEqual([s["id"] for s in active_scars_for_project(scars, "gamehub")], [cand["id"]])
+        self.assertEqual([s["id"] for s in active_scars_for_project(scars, "invoicely")], [old["id"]])
+        self.assertEqual([s["id"] for s in active_scars_for_project(scars, "gamehub", "SQL Server")], [cand["id"]])
+        items = superseded_scars_for_project(scars, "gamehub")
+        self.assertEqual([(x["scar"]["id"], x["by"], x["scope_only"]) for x in items],
+                         [(old["id"], cand["id"], True)])
+        self.assertEqual(superseded_scars_for_project(scars, "invoicely"), [])
+
+    def test_supersede_validation(self):
+        active, _ = self.ledger.add("Don't use SQL Server.", scope="global", status="active")
+        cand, _ = self.ledger.add("Use SQL Server for reporting.", scope="global", status="candidate")
+        with self.assertRaises(ValueError):
+            self.ledger.approve(cand["id"], supersedes=active["id"], scope_only=True)
+        with self.assertRaises(KeyError):
+            self.ledger.approve(cand["id"], supersedes="SCAR-999")
+        self.ledger.reject(cand["id"])
+        cand2, _ = self.ledger.add("Use SQL Server for analytics.", scope="global", status="candidate")
+        with self.assertRaises(ValueError):
+            self.ledger.approve(cand2["id"], supersedes=cand["id"])
+        with self.assertRaises(ValueError):
+            self.ledger.approve(cand2["id"], supersedes=active["id"], keep_both=True)
+
+    def test_reject_reason_and_redetection_flag(self):
+        cand, _ = self.ledger.add("Don't use SQL Server. I want PostgreSQL support too.", status="candidate")
+        rejected = self.ledger.reject(cand["id"], reason="Staging still runs SQL Server.")
+        self.assertEqual(rejected["rejected_reason"], "Staging still runs SQL Server.")
+        self.assertTrue(rejected["rejected_at"])
+        again, created = self.ledger.add("Don't use SQL Server. I want PostgreSQL support too.", status="candidate")
+        self.assertTrue(created)
+        self.assertNotEqual(again["id"], cand["id"])
+        self.assertEqual(again["previously_rejected_as"], cand["id"])
+        self.assertEqual(again["previously_rejected_reason"], "Staging still runs SQL Server.")
+        self.assertTrue(again["previously_rejected_at"])
+        text = format_scar(again)
+        self.assertIn("Previously rejected:", text)
+        self.assertIn(cand["id"], text)
+        history = [json.loads(line) for line in self.paths.scar_history_file.read_text(encoding="utf-8").splitlines()]
+        rejected_events = [h for h in history if h["event"] == "rejected"]
+        self.assertEqual(rejected_events[0]["detail"], "Staging still runs SQL Server.")
 
 
 if __name__ == "__main__":

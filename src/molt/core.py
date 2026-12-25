@@ -131,6 +131,17 @@ def perform_molt(
             candidates = list(candidates) + [extra]
     stored = ledger.add_candidates(candidates)
     new_candidates = sum(1 for _scar, created in stored if created)
+    rejected_before = [
+        {
+            "id": scar["id"],
+            "rule": scar["rule"],
+            "previously_rejected_as": scar.get("previously_rejected_as"),
+            "previously_rejected_at": scar.get("previously_rejected_at"),
+            "previously_rejected_reason": scar.get("previously_rejected_reason") or "",
+        }
+        for scar, created in stored
+        if created and scar.get("previously_rejected_as")
+    ]
 
     ledger_scars = ledger.load()["scars"]
     handoff_info = write_handoff(
@@ -147,6 +158,7 @@ def perform_molt(
         "candidates_new": new_candidates,
         "candidates_detected": len(candidates),
         "pending_candidates": len(pending),
+        "previously_rejected": rejected_before,
         "handoff": handoff_info,
     }
 
@@ -174,6 +186,7 @@ def run_status(paths: Paths, cfg: dict[str, Any], openclaw_dir: Path) -> dict[st
             "candidate": by_status.get("candidate", 0),
             "deactivated": by_status.get("deactivated", 0),
             "rejected": by_status.get("rejected", 0),
+            "superseded": by_status.get("superseded", 0),
         },
         "llm": {
             "enabled": llm_enabled(cfg),

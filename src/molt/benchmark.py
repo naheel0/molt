@@ -499,7 +499,7 @@ def _run_scenario_c(
     for scar in candidates:
         if scar.get("kind") != "temporary_instruction":
             try:
-                ledger.approve(scar["id"])
+                ledger.approve(scar["id"], keep_both=True)
             except ValueError:
                 pass
     active = ledger.list("active")
